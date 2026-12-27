@@ -2,9 +2,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 /// How the app reaches the DeskConn cloud. It does not affect direct (WebRTC) paths to machines.
 enum CloudProtocol {
-  automatic('Automatic', 'Uses QUIC, or TCP when QUIC is unavailable (recommended)'),
-  quic('QUIC (UDP)', 'Usually fastest, but some networks block it'),
-  tcp('TCP (Yamux)', 'Works on more networks');
+  automatic('Automatic', 'Recommended. Tries QUIC first, then Yamux.'),
+  quic('QUIC (UDP)', 'Usually the fastest, but some networks block it.'),
+  tcp('Yamux (TCP)', 'Choose this if QUIC is blocked or unreliable.');
 
   const CloudProtocol(this.label, this.description);
 

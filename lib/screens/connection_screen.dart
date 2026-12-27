@@ -70,7 +70,7 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
     if (session != null && session.isConnected()) {
       final transport = switch (session.transport) {
         'quic' => 'QUIC',
-        'yamux' => 'TCP (Yamux)',
+        'yamux' => 'Yamux',
         final other => other ?? 'an unknown protocol',
       };
       return SettingsTile(icon: Icons.cloud_done_outlined, title: 'Cloud', subtitle: 'Connected over $transport');
