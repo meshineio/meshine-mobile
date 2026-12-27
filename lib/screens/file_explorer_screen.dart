@@ -12,7 +12,6 @@ import 'package:video_player/video_player.dart';
 import 'package:chewie/chewie.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:share_plus/share_plus.dart';
 import 'package:deskconn_mobile_app/theme/system_ui.dart';
 import 'package:deskconn_mobile_app/core/errors/deskconn_error_mapper.dart';
 import 'package:deskconn_mobile_app/core/network/connectivity_service.dart';
@@ -27,6 +26,7 @@ import 'package:deskconn_mobile_app/screens/image_editor_screen.dart';
 import 'package:deskconn_mobile_app/screens/text_editor_screen.dart';
 import 'package:deskconn_mobile_app/theme/colors.dart';
 import 'package:deskconn_mobile_app/theme/overlay.dart';
+import 'package:deskconn_mobile_app/widgets/share_link_sheet.dart';
 
 class FileExplorerScreen extends StatefulWidget {
   final DesktopSessionLaunchConfig config;
@@ -527,38 +527,12 @@ class _FileExplorerScreenState extends State<FileExplorerScreen> {
     );
   }
 
-  Future<void> _bulkShare() async {
-    final entries = _selectedEntries.where((e) => !e.isDir).toList();
-    if (entries.isEmpty) return;
+  /// Owners and admins may share this desktop's files with a link.
+  bool get _canShare => _controller != null && canShareLinks(context, _controller!.realm);
 
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => const AlertDialog(
-        content: Row(
-          children: [
-            CircularProgressIndicator(),
-            SizedBox(width: 20),
-            Expanded(child: Text('Preparing files…')),
-          ],
-        ),
-      ),
-    );
-
-    try {
-      final files = <(String, Uint8List)>[];
-      for (final entry in entries) {
-        files.add((entry.name, await _controller!.read(_fullPath(entry))));
-      }
-      if (mounted) Navigator.of(context, rootNavigator: true).pop();
-      await shareFileBytesList(files);
-      if (mounted) _exitSelectionMode();
-    } catch (e) {
-      if (mounted) {
-        Navigator.of(context, rootNavigator: true).pop();
-        _showErrorSnackBar(_fileErrorMessage(e, 'Could not share.'));
-      }
-    }
+  void _shareLink(FileEntry entry) {
+    _exitSelectionMode();
+    showShareLinkSheet(context, controller: _controller!, path: _fullPath(entry), name: entry.name);
   }
 
   void _goUp() {
@@ -674,7 +648,6 @@ class _FileExplorerScreenState extends State<FileExplorerScreen> {
 
   AppBar _buildSelectionAppBar() {
     final selected = _selectedEntries;
-    final hasDir = selected.any((e) => e.isDir);
     final single = selected.length == 1 ? selected.first : null;
 
     return AppBar(
@@ -690,7 +663,7 @@ class _FileExplorerScreenState extends State<FileExplorerScreen> {
             _menuItem('copyTo', Icons.content_copy, 'Copy to'),
             if (single != null && !single.isDir) _menuItem('openWith', Icons.open_in_new_outlined, 'Open with...'),
             if (single != null && !single.isDir) _menuItem('download', Icons.download_outlined, 'Download'),
-            if (!hasDir) _menuItem('share', Icons.share_outlined, 'Share'),
+            if (single != null && !single.isSymlink && _canShare) _menuItem('share', Icons.share_outlined, 'Share…'),
             if (single != null) _menuItem('rename', Icons.edit_outlined, 'Rename'),
             _menuItem('delete', Icons.delete_outline, 'Delete'),
             if (single != null) _menuItem('details', Icons.info_outline, 'Details'),
@@ -727,7 +700,7 @@ class _FileExplorerScreenState extends State<FileExplorerScreen> {
         _menuItem('copyTo', Icons.content_copy, 'Copy to'),
         if (!hasDir) _menuItem('openWith', Icons.open_in_new_outlined, 'Open with...'),
         if (!hasDir) _menuItem('download', Icons.download_outlined, 'Download'),
-        if (!hasDir) _menuItem('share', Icons.share_outlined, 'Share'),
+        if (!entry.isSymlink && _canShare) _menuItem('share', Icons.share_outlined, 'Share…'),
         _menuItem('rename', Icons.edit_outlined, 'Rename'),
         _menuItem('delete', Icons.delete_outline, 'Delete'),
         _menuItem('details', Icons.info_outline, 'Details'),
@@ -759,7 +732,7 @@ class _FileExplorerScreenState extends State<FileExplorerScreen> {
           _downloadFile(single);
         }
       case 'share':
-        _bulkShare();
+        if (single != null) _shareLink(single);
       case 'rename':
         if (single != null) {
           _exitSelectionMode();
@@ -1601,34 +1574,6 @@ Future<({String path, bool inDownloads, String? uri})> saveToDeviceDownloads(Str
   }
 }
 
-Future<void> shareFileBytes(String filename, Uint8List bytes) async {
-  final tempDir = await getTemporaryDirectory();
-  final tempFile = File('${tempDir.path}/$filename');
-  await tempFile.writeAsBytes(bytes);
-  try {
-    await SharePlus.instance.share(ShareParams(files: [XFile(tempFile.path)]));
-  } finally {
-    tempFile.delete().catchError((Object _) => tempFile);
-  }
-}
-
-Future<void> shareFileBytesList(List<(String, Uint8List)> files) async {
-  final tempDir = await getTemporaryDirectory();
-  final tempFiles = <File>[];
-  try {
-    for (final (filename, bytes) in files) {
-      final tempFile = File('${tempDir.path}/$filename');
-      await tempFile.writeAsBytes(bytes);
-      tempFiles.add(tempFile);
-    }
-    await SharePlus.instance.share(ShareParams(files: tempFiles.map((f) => XFile(f.path)).toList()));
-  } finally {
-    for (final tempFile in tempFiles) {
-      tempFile.delete().catchError((Object _) => tempFile);
-    }
-  }
-}
-
 void _showFileProperties(BuildContext context, FileEntry entry, {String fallbackLocation = ''}) {
   final location = entry.path.isNotEmpty ? entry.path.substring(0, entry.path.lastIndexOf('/')) : fallbackLocation;
 
@@ -1848,7 +1793,6 @@ class _FilePreviewScreenState extends State<FilePreviewScreen> {
   late final PageController _pageController = PageController(initialPage: _currentIndex);
   bool _isSaving = false;
   bool _isEditing = false;
-  bool _isSharing = false;
   bool _contentChanged = false;
   int _revision = 0;
 
@@ -1882,25 +1826,9 @@ class _FilePreviewScreenState extends State<FilePreviewScreen> {
     super.dispose();
   }
 
-  Future<void> _share() async {
-    if (_isSharing) return;
-    setState(() => _isSharing = true);
+  void _share() {
     final entry = _currentEntry;
-    try {
-      final bytes = await widget.controller.read(_pathFor(entry));
-      await shareFileBytes(entry.name, bytes);
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(_fileErrorMessage(e, 'Could not share.')),
-            backgroundColor: Theme.of(context).colorScheme.error,
-          ),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _isSharing = false);
-    }
+    showShareLinkSheet(context, controller: widget.controller, path: _pathFor(entry), name: entry.name);
   }
 
   Future<void> _download() async {
@@ -2126,9 +2054,8 @@ class _FilePreviewScreenState extends State<FilePreviewScreen> {
         bottomNavigationBar: _GalleryActionBar(
           isSaving: _isSaving,
           isEditing: _isEditing,
-          isSharing: _isSharing,
           canEdit: _canEditCurrent,
-          onShare: _share,
+          onShare: !_currentEntry.isSymlink && canShareLinks(context, widget.controller.realm) ? _share : null,
           onInfo: _showInfo,
           onEdit: _edit,
           onDownload: _download,
@@ -2142,9 +2069,10 @@ class _FilePreviewScreenState extends State<FilePreviewScreen> {
 class _GalleryActionBar extends StatelessWidget {
   final bool isSaving;
   final bool isEditing;
-  final bool isSharing;
   final bool canEdit;
-  final VoidCallback onShare;
+
+  /// Null when this file can't be shared: the button isn't shown.
+  final VoidCallback? onShare;
   final VoidCallback onInfo;
   final VoidCallback onEdit;
   final VoidCallback onDownload;
@@ -2153,7 +2081,6 @@ class _GalleryActionBar extends StatelessWidget {
   const _GalleryActionBar({
     required this.isSaving,
     required this.isEditing,
-    required this.isSharing,
     required this.canEdit,
     required this.onShare,
     required this.onInfo,
@@ -2173,9 +2100,7 @@ class _GalleryActionBar extends StatelessWidget {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceEvenly,
             children: [
-              isSharing
-                  ? const _ActionBarButton(icon: Icons.share_outlined, label: 'Sharing…', onTap: null, loading: true)
-                  : _ActionBarButton(icon: Icons.share_outlined, label: 'Share', onTap: onShare),
+              if (onShare != null) _ActionBarButton(icon: Icons.share_outlined, label: 'Share', onTap: onShare),
               _ActionBarButton(icon: Icons.info_outline, label: 'Info', onTap: onInfo),
               if (canEdit)
                 isEditing
