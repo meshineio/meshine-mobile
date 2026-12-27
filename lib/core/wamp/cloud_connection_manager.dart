@@ -58,6 +58,19 @@ class CloudConnectionManager {
     }
   }
 
+  /// Runs [attempt], and again if it fails after [close] ended its session, as on a network change.
+  Future<T> retryInterrupted<T>(Future<T> Function() attempt) async {
+    while (true) {
+      final generation = _generation;
+      try {
+        return await attempt();
+      } catch (e) {
+        if (generation == _generation) rethrow;
+        debugPrint('Cloud connection closed meanwhile, trying again: $e');
+      }
+    }
+  }
+
   Future<void> close() async {
     _generation++;
     final sessions = _sessions.toList();

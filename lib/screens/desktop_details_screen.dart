@@ -1220,7 +1220,7 @@ class _DesktopDetailsScreenState extends State<DesktopDetailsScreen>
   bool _manualRetryInFlight = false;
 
   /// User-triggered retry from the offline chip: drop any cached session and
-  /// connect from scratch, trying direct first and then routed.
+  /// connect from scratch.
   Future<void> _retryConnectionManually() async {
     final realm = _realm;
     if (realm == null || _manualRetryInFlight || !mounted) return;
@@ -1239,10 +1239,9 @@ class _DesktopDetailsScreenState extends State<DesktopDetailsScreen>
       DesktopConnectionStatus? status;
       if (authId != null && privateKey != null) {
         await DesktopConnectionManager().release(realm);
-        const webRtcEnabled = defaultWebRtcEnabled;
-        status = await _attemptConnection(realm, authId, privateKey, webRtcEnabled);
-        if (status == null && webRtcEnabled && mounted) {
-          status = await _attemptConnection(realm, authId, privateKey, false, remember: false);
+        // The first attempt may join one already running, which the release above ends.
+        for (var i = 0; i < 2 && status == null && mounted; i++) {
+          status = await _attemptConnection(realm, authId, privateKey, defaultWebRtcEnabled);
         }
       }
       if (!mounted) return;
@@ -1286,12 +1285,11 @@ class _DesktopDetailsScreenState extends State<DesktopDetailsScreen>
     String realm,
     String authId,
     String privateKey,
-    bool webRtcEnabled, {
-    bool remember = true,
-  }) async {
+    bool webRtcEnabled,
+  ) async {
     _ownAttempts++;
     try {
-      return await _attemptConnectionInner(realm, authId, privateKey, webRtcEnabled, remember);
+      return await _attemptConnectionInner(realm, authId, privateKey, webRtcEnabled);
     } finally {
       _ownAttempts--;
     }
@@ -1302,7 +1300,6 @@ class _DesktopDetailsScreenState extends State<DesktopDetailsScreen>
     String authId,
     String privateKey,
     bool webRtcEnabled,
-    bool remember,
   ) async {
     try {
       final connection = await DesktopConnectionManager().acquire(
@@ -1310,7 +1307,6 @@ class _DesktopDetailsScreenState extends State<DesktopDetailsScreen>
         authId: authId,
         privateKey: privateKey,
         webRtcEnabled: webRtcEnabled,
-        remember: remember,
       );
       if (connection.isAgentOnline) {
         return connection.isP2P ? DesktopConnectionStatus.p2p : DesktopConnectionStatus.routed;
