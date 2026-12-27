@@ -12,6 +12,7 @@ import 'package:deskconn_mobile_app/core/terminal/terminal_encryption.dart';
 import 'package:deskconn_mobile_app/core/wamp/session_encryption.dart';
 import 'package:deskconn_mobile_app/core/wamp/file_stream_service.dart';
 import 'models.dart';
+import 'share_links.dart';
 
 class FileExplorerController {
   final Session session;
@@ -271,6 +272,26 @@ class FileExplorerController {
 
   Future<void> copy(String srcPath, String destPath) async =>
       _callEncrypted(DeskconnProcedures.deskconndFileCopy, {'src': srcPath, 'dst': destPath});
+
+  /// Has the desktop serve [add] (a share's id, path, end and, for a public link, its
+  /// key) and returns what it serves.
+  Future<SharedContent> shareAdd(Map<String, dynamic> add) => _withKeys((encryption) async {
+    final res = await session
+        .call(shareAddProcedure, args: [encryption.encrypt(utf8.encode(jsonEncode(add)))])
+        .timeout(DeskconnConfig.callTimeout);
+    if (res.args.isEmpty) throw Exception('Share failed: empty response');
+    final answer = jsonDecode(utf8.decode(encryption.decrypt(_coerceBytes(res.args[0])))) as Map<String, dynamic>;
+    return SharedContent(
+      contentType: answer['content_type']?.toString() ?? 'file',
+      name: answer['name']?.toString() ?? '',
+      size: (answer['size'] as num?)?.toInt() ?? 0,
+    );
+  });
+
+  /// Has the desktop stop serving the share [id].
+  Future<void> shareRemove(String id) async {
+    await session.call(shareRemoveProcedure, args: [id]).timeout(DeskconnConfig.callTimeout);
+  }
 
   Future<void> _callEncrypted(String procedure, Map<String, dynamic> payload) => _withKeys((encryption) async {
     final encrypted = encryption.encrypt(utf8.encode(jsonEncode(payload)));
