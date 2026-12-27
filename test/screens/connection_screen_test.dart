@@ -86,7 +86,7 @@ void main() {
     DesktopConnectionManager().activeRealms.value = const {'realm'};
     final provider = await _pump(tester, const ConnectionScreen());
 
-    await tester.tap(find.text('TCP (Yamux)'));
+    await tester.tap(find.text('Yamux (TCP)'));
     await tester.pumpAndSettle();
     expect(find.text('Change protocol?'), findsNothing);
     expect(provider.chosen, [CloudProtocol.tcp]);
@@ -97,13 +97,13 @@ void main() {
     addTearDown(() => DesktopConnectionManager().release('realm'));
     final provider = await _pump(tester, const ConnectionScreen());
 
-    await tester.tap(find.text('TCP (Yamux)'));
+    await tester.tap(find.text('Yamux (TCP)'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
     expect(provider.chosen, isEmpty);
 
-    await tester.tap(find.text('TCP (Yamux)'));
+    await tester.tap(find.text('Yamux (TCP)'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Change'));
     await tester.pumpAndSettle();
