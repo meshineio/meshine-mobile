@@ -20,9 +20,8 @@ class RecentsView extends StatefulWidget {
   final List<RecentApp> apps;
   final ValueChanged<String> onOpen;
   final ValueChanged<String> onClose;
-  final VoidCallback onHome;
 
-  const RecentsView({super.key, required this.apps, required this.onOpen, required this.onClose, required this.onHome});
+  const RecentsView({super.key, required this.apps, required this.onOpen, required this.onClose});
 
   @override
   State<RecentsView> createState() => _RecentsViewState();
@@ -119,27 +118,6 @@ class _RecentsViewState extends State<RecentsView> {
                                 );
                               },
                             ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.only(top: 12, bottom: 16),
-                      child: InkResponse(
-                        onTap: widget.onHome,
-                        radius: 28,
-                        child: Container(
-                          width: 48,
-                          height: 48,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            border: Border.all(color: DeskconnOverlay.hairline, width: 1.5),
-                          ),
-                          child: const Icon(
-                            Icons.home_outlined,
-                            size: 26,
-                            color: DeskconnOverlay.foreground,
-                            semanticLabel: 'Home',
                           ),
                         ),
                       ),

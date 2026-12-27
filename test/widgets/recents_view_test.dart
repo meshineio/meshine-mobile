@@ -12,12 +12,19 @@ void main() {
     final opened = <String>[];
     await tester.pumpWidget(
       MaterialApp(
-        home: RecentsView(apps: apps, onOpen: opened.add, onClose: (_) {}, onHome: () {}),
+        home: RecentsView(apps: apps, onOpen: opened.add, onClose: (_) {}),
       ),
     );
     await tester.pumpAndSettle();
     return opened;
   }
+
+  testWidgets('has no home button, since the Apps tab leaves recents', (tester) async {
+    await pumpRecents(tester);
+
+    expect(find.byIcon(Icons.home_outlined), findsNothing);
+    expect(find.bySemanticsLabel('Home'), findsNothing);
+  });
 
   testWidgets('tapping the card title opens the app', (tester) async {
     final opened = await pumpRecents(tester);

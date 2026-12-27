@@ -910,11 +910,6 @@ class _DesktopDetailsScreenState extends State<DesktopDetailsScreen>
                     _closeMobileApp(id);
                     if (_appNavigators.isEmpty) Navigator.pop(routeContext);
                   },
-                  onHome: () {
-                    Navigator.pop(routeContext);
-                    final active = _activeMobileApp;
-                    if (active != null) _minimizeMobileApp(active.id);
-                  },
                 );
               },
             ),
