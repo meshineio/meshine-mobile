@@ -139,6 +139,62 @@ void main() {
     expect(id[0], 0x12);
     expect(base64UrlEncode(id), isNot(startsWith('-')));
   });
+
+  test('lists the shares of the account as the service reports them', () async {
+    final calls = <String>[];
+    final shares = await listShares((procedure, args, kwargs) async {
+      calls.add(procedure);
+      return [
+        {
+          'id': 's1',
+          'content_type': 'folder',
+          'name': 'photos',
+          'size': 42,
+          'desktop_name': 'Office',
+          'recipients': ['a@example.com'],
+          'link': null,
+          'not_after': '2027-01-03T10:00:00Z',
+          'max_downloads': 10,
+          'downloads': 3,
+          'status': 'available',
+          'revoked_at': null,
+        },
+        {'id': 's2', 'name': 'old.txt', 'status': 'expired', 'not_after': '2026-01-01T00:00:00Z'},
+        {'id': 's3', 'name': 'gone.txt', 'status': 'revoked', 'revoked_at': '2026-12-01T00:00:00Z'},
+        {'id': 's4', 'name': 'lost-admin.txt', 'status': 'revoked'},
+        {'id': 's5', 'name': 'odd.txt', 'status': 'available', 'recipients': 'a@example.com'},
+      ];
+    });
+    expect(calls, [shareListProcedure]);
+    expect(shares.map((s) => s.id), ['s1', 's2', 's3', 's4', 's5']);
+    // A malformed field doesn't stop the rest of the list from loading.
+    expect(shares.last.recipients, isEmpty);
+    final first = shares.first;
+    expect(first.contentType, 'folder');
+    expect(first.size, 42);
+    expect(first.desktopName, 'Office');
+    expect(first.recipients, ['a@example.com']);
+    expect(first.notAfter, DateTime.utc(2027, 1, 3, 10).toLocal());
+    expect((first.downloads, first.maxDownloads), (3, 10));
+    expect(first.status, ShareStatus.available);
+    // Stoppable unless stopped or expired; one stopped only by losing admin can still be stopped.
+    expect(shares.map((s) => s.canStop), [true, false, false, true, true]);
+  });
+
+  test('stops a share by its ID, and explains a refusal', () async {
+    final calls = <(String, List<dynamic>)>[];
+    await revokeShare((procedure, args, kwargs) async {
+      calls.add((procedure, args));
+      return [];
+    }, 's1');
+    expect(calls.single.$1, shareRevokeProcedure);
+    expect(calls.single.$2, ['s1']);
+
+    await expectLater(
+      revokeShare((_, _, _) async => throw ApplicationError('wamp.error.no_such_procedure'), 's1'),
+      throwsA(isA<ShareServiceError>().having((e) => e.message, 'message', contains('isn’t available'))),
+    );
+  });
 }
 
 /// Random whose every 16th draw (each ID's first byte) comes from [firsts].

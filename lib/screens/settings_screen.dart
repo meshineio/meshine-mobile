@@ -3,6 +3,7 @@ import 'package:deskconn_mobile_app/providers/session_provider.dart';
 import 'package:deskconn_mobile_app/providers/theme_provider.dart';
 import 'package:deskconn_mobile_app/screens/account_screen.dart';
 import 'package:deskconn_mobile_app/screens/connection_screen.dart';
+import 'package:deskconn_mobile_app/screens/shares_screen.dart';
 import 'package:deskconn_mobile_app/screens/sign_in_screen.dart';
 import 'package:deskconn_mobile_app/theme/spacing.dart';
 import 'package:deskconn_mobile_app/widgets/app_card.dart';
@@ -123,6 +124,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     title: 'Connection',
                     trailing: const Icon(Icons.chevron_right, size: 20),
                     onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ConnectionScreen())),
+                  ),
+                  const AppCardDivider(),
+                  SettingsTile(
+                    icon: Icons.share_outlined,
+                    title: 'Shares',
+                    trailing: const Icon(Icons.chevron_right, size: 20),
+                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SharesScreen())),
                   ),
                 ],
                 if (isDesktopLayout(context)) ...[

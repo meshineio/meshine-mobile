@@ -12,6 +12,8 @@ const shareAddProcedure = 'com.deskconn.admin.share.add';
 const shareRemoveProcedure = 'com.deskconn.admin.share.remove';
 const shareCreateProcedure = 'com.deskconn.share.create';
 const defaultShareSite = 'https://share.deskconn.com';
+const shareListProcedure = 'com.deskconn.share.list';
+const shareRevokeProcedure = 'com.deskconn.share.revoke';
 
 class ShareOptions {
   /// Emails the share is for. Empty: anyone with the link.
@@ -150,4 +152,97 @@ Future<List<dynamic>> _cloud(CloudCall call, String procedure, List<dynamic> arg
     final first = e.args?.isNotEmpty == true ? e.args!.first : null;
     throw ShareServiceError(first?.toString() ?? e.message);
   }
+}
+
+/// Where a share stands, as the share service reports it.
+enum ShareStatus { available, notYet, expired, exhausted, revoked, unknown }
+
+ShareStatus _status(Object? value) => switch (value) {
+  'available' => ShareStatus.available,
+  'not_yet' => ShareStatus.notYet,
+  'expired' => ShareStatus.expired,
+  'exhausted' => ShareStatus.exhausted,
+  'revoked' => ShareStatus.revoked,
+  _ => ShareStatus.unknown,
+};
+
+/// One of the account's shares, as `com.deskconn.share.list` returns it.
+class ShareRecord {
+  final String id;
+  final String contentType;
+  final String name;
+  final int? size;
+  final String desktopName;
+  final List<String> recipients;
+  final DateTime? notAfter;
+  final int? maxDownloads;
+  final int downloads;
+  final ShareStatus status;
+  final bool revoked;
+
+  const ShareRecord({
+    required this.id,
+    required this.contentType,
+    required this.name,
+    this.size,
+    this.desktopName = '',
+    this.recipients = const [],
+    this.notAfter,
+    this.maxDownloads,
+    this.downloads = 0,
+    this.status = ShareStatus.unknown,
+    this.revoked = false,
+  });
+
+  factory ShareRecord.fromMap(Map<dynamic, dynamic> map) {
+    int? asInt(Object? v) => v is num ? v.toInt() : null;
+    final notAfter = map['not_after'];
+    final recipients = map['recipients'];
+    return ShareRecord(
+      id: '${map['id'] ?? ''}',
+      contentType: '${map['content_type'] ?? 'file'}',
+      name: '${map['name'] ?? ''}',
+      size: asInt(map['size']),
+      desktopName: '${map['desktop_name'] ?? ''}',
+      recipients: recipients is List ? [for (final r in recipients) '$r'] : const [],
+      notAfter: notAfter is String ? DateTime.tryParse(notAfter)?.toLocal() : null,
+      maxDownloads: asInt(map['max_downloads']),
+      downloads: asInt(map['downloads']) ?? 0,
+      status: _status(map['status']),
+      revoked: map['revoked_at'] != null,
+    );
+  }
+
+  /// Whether it can still be stopped. By [revoked], not [status], as on the website: a share
+  /// whose sharer lost admin shows as stopped, but would work again if they got it back.
+  bool get canStop => !revoked && status != ShareStatus.expired;
+
+  /// This share once stopped.
+  ShareRecord stopped() => ShareRecord(
+    id: id,
+    contentType: contentType,
+    name: name,
+    size: size,
+    desktopName: desktopName,
+    recipients: recipients,
+    notAfter: notAfter,
+    maxDownloads: maxDownloads,
+    downloads: downloads,
+    status: ShareStatus.revoked,
+    revoked: true,
+  );
+}
+
+/// The account's shares, newest as the service orders them.
+Future<List<ShareRecord>> listShares(CloudCall cloudCall) async {
+  final result = await _cloud(cloudCall, shareListProcedure, const [], const {});
+  return [
+    for (final item in result)
+      if (item is Map) ShareRecord.fromMap(item),
+  ];
+}
+
+/// Stops share [id]: its link no longer downloads anything.
+Future<void> revokeShare(CloudCall cloudCall, String id) async {
+  await _cloud(cloudCall, shareRevokeProcedure, [id], const {});
 }
