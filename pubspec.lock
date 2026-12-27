@@ -1432,7 +1432,7 @@ packages:
     description:
       path: "."
       ref: HEAD
-      resolved-ref: a45c47f8cd6d8676827612e2e8159367321fd9bc
+      resolved-ref: b637ef0266c8e808a5557a78d261a9986a6f10db
       url: "https://github.com/xconnio/xterm.dart"
     source: git
     version: "4.0.0"
