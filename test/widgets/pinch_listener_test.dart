@@ -35,6 +35,19 @@ void main() {
     expect(events, ['start', '1.5', '2.0', 'end']);
   });
 
+  testWidgets('when another finger takes over, the scale starts again from its distance', (tester) async {
+    await pump(tester);
+    final a = await tester.startGesture(const Offset(300, 300));
+    final b = await tester.startGesture(const Offset(400, 300));
+    final c = await tester.startGesture(const Offset(700, 300));
+    await a.up();
+    await c.moveTo(const Offset(701, 300));
+    await b.up();
+    await c.up();
+
+    expect(events, ['start', 'start', '1.0', 'end']);
+  });
+
   testWidgets('one finger scrolls the content and is not a pinch', (tester) async {
     await pump(tester);
     await tester.drag(find.byType(ListView), const Offset(0, -200));
