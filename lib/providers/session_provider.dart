@@ -464,10 +464,33 @@ class SessionProvider extends ChangeNotifier {
     }
   }
 
+  /// Signs in with [email]'s stored key and loads the account.
+  Future<void> _restoreSignIn(String email) async {
+    // Read on each attempt: an interrupted one may have renewed it.
+    final privateKey = await DeviceIdentity.privateKey();
+    if (privateKey == null) throw StateError('No stored key');
+    final signedIn = await traceConnection('Stored sign-in', () => _signInStored(email, privateKey));
+    try {
+      final res = await traceConnection(
+        DeskconnProcedures.accountGet,
+        () => signedIn.call(DeskconnProcedures.accountGet).timeout(DeskconnConfig.callTimeout),
+      );
+      if (res.args.isEmpty) throw Exception("Empty account");
+
+      account = Map<String, dynamic>.from(res.args[0] as Map);
+
+      session = await traceConnection(
+        'Principal rotation check',
+        () => _rotatePrincipalIfExpiringSoon(signedIn, email),
+      );
+    } catch (_) {
+      signedIn.close().catchError((_) {});
+      rethrow;
+    }
+  }
+
   Future<void> initialize() async {
     _setLoading(true);
-    // Closed if restoring fails after signing in.
-    Session? opened;
 
     try {
       final standaloneLogin = await StandaloneLogin.load();
@@ -487,21 +510,7 @@ class SessionProvider extends ChangeNotifier {
         final email = await DeviceIdentity.lastEmail();
 
         if (privateKey != null && email != null) {
-          final signedIn = await traceConnection('Stored sign-in', () => _signInStored(email, privateKey));
-          opened = signedIn;
-
-          final res = await traceConnection(
-            DeskconnProcedures.accountGet,
-            () => signedIn.call(DeskconnProcedures.accountGet).timeout(DeskconnConfig.callTimeout),
-          );
-          if (res.args.isEmpty) throw Exception("Empty account");
-
-          account = Map<String, dynamic>.from(res.args[0] as Map);
-
-          session = opened = await traceConnection(
-            'Principal rotation check',
-            () => _rotatePrincipalIfExpiringSoon(signedIn, email),
-          );
+          await CloudConnectionManager().retryInterrupted(() => _restoreSignIn(email));
 
           await loadDesktops();
 
@@ -512,7 +521,7 @@ class SessionProvider extends ChangeNotifier {
       }
     } catch (e) {
       debugPrint('Session restore failed: $e');
-      opened?.close().catchError((_) {});
+      session?.close().catchError((_) {});
       session = null;
       account = null;
       desktops.clear();

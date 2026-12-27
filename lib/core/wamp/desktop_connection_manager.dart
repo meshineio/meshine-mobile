@@ -297,24 +297,14 @@ class DesktopConnectionManager {
     return null;
   }
 
-  /// [remember] saves this config as the one to restore after a network
-  /// switch. Pass false for fallback attempts (e.g. a routed retry after
-  /// WebRTC failed) so they don't replace the caller's preferred transport.
   Future<DesktopConnection> acquire({
     required String realm,
     required String authId,
     required bool webRtcEnabled,
     required String privateKey,
-    bool remember = true,
   }) {
     _log('acquire realm=$realm webrtc=$webRtcEnabled');
-    return connect(
-      realm: realm,
-      authId: authId,
-      webRtcEnabled: webRtcEnabled,
-      privateKey: privateKey,
-      remember: remember,
-    );
+    return connect(realm: realm, authId: authId, webRtcEnabled: webRtcEnabled, privateKey: privateKey);
   }
 
   Future<DesktopConnection> connect({
@@ -322,17 +312,14 @@ class DesktopConnectionManager {
     required String authId,
     required bool webRtcEnabled,
     required String privateKey,
-    bool remember = true,
   }) {
     _suspendedRealms.remove(realm);
-    if (remember) {
-      _savedConfigs[realm] = DesktopConnectionConfig(
-        realm: realm,
-        authId: authId,
-        webRtcEnabled: webRtcEnabled,
-        privateKey: privateKey,
-      );
-    }
+    _savedConfigs[realm] = DesktopConnectionConfig(
+      realm: realm,
+      authId: authId,
+      webRtcEnabled: webRtcEnabled,
+      privateKey: privateKey,
+    );
     return _connectShared(realm: realm, authId: authId, webRtcEnabled: webRtcEnabled, privateKey: privateKey);
   }
 
@@ -684,8 +671,7 @@ class DesktopConnectionManager {
       })
         ?_savedConfigs[realm],
     ];
-    // Attempts over the previous protocol can only fail. Joining one would look like a WebRTC
-    // failure and reconnect the machine without a direct path.
+    // Attempts over the previous protocol can only fail: don't join them.
     _connectGeneration++;
     _pendingConnections.clear();
     _activeReconnectingRealms.addAll(configs.map((config) => config.realm));
@@ -749,20 +735,20 @@ class DesktopConnectionManager {
     // Released while the reconnect was running: the user no longer uses it.
     bool stillWanted() => _savedConfigs[realm] != null && _reconnectGeneration[realm] == generation;
 
-    Future<DesktopConnection?> tryConnect(bool webRtcEnabled) async {
+    Future<DesktopConnection?> tryConnect() async {
       DesktopConnection? candidate;
       try {
         candidate = await _connectShared(
           realm: realm,
           authId: config.authId,
-          webRtcEnabled: webRtcEnabled,
+          webRtcEnabled: config.webRtcEnabled,
           privateKey: config.privateKey,
         );
         await checkAgentOnline(candidate.session, const Duration(seconds: 5));
         _setAgentOnline(candidate, true);
         return candidate;
       } catch (e) {
-        _log('reconnect attempt failed realm=$realm webrtc=$webRtcEnabled: $e');
+        _log('reconnect attempt failed realm=$realm: $e');
         // The session came up but the agent didn't answer: drop it so the
         // next attempt negotiates a fresh one instead of reusing it.
         if (candidate != null && _connections['session:$realm'] == candidate) {
@@ -780,11 +766,7 @@ class DesktopConnectionManager {
           await Future.delayed(Duration(milliseconds: 500 * (1 << (attempt - 1))));
           if (!stillWanted()) break;
         }
-        connection = await tryConnect(config.webRtcEnabled);
-        if (connection == null && attempt == 0 && config.webRtcEnabled && !kForceWebRtcOnly && stillWanted()) {
-          connection = await tryConnect(false);
-          if (connection != null) _log('reconnect fallback to routed success realm=$realm');
-        }
+        connection = await tryConnect();
         if (connection != null) {
           _log('reconnect success realm=$realm p2p=${connection.isP2P}');
           break;
