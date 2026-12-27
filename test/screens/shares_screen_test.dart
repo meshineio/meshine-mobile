@@ -70,49 +70,76 @@ void main() {
     expect(find.text('Nothing shared yet. Share a file or folder from its menu in Files.'), findsOneWidget);
   });
 
-  testWidgets('shows each share, and Stop sharing only where it can still be stopped', (tester) async {
+  testWidgets('splits shares into Active and Recent, with Stop only on active ones', (tester) async {
     await pump(tester, [
       _share('s1', 'report.pdf', recipients: ['a@example.com']),
       _share('s2', 'old.txt', status: 'expired'),
     ]);
+    expect(find.text('ACTIVE · 1'), findsOneWidget);
+    expect(find.text('RECENT · 1'), findsOneWidget);
     expect(find.text('report.pdf'), findsOneWidget);
-    expect(find.text('Office · 2.0 KB · a@example.com'), findsOneWidget);
-    expect(find.textContaining('Active until'), findsOneWidget);
-    expect(find.textContaining('1 of 5 downloads'), findsNWidgets(2));
-    expect(find.text('Office · 2.0 KB · Anyone with the link'), findsOneWidget);
-    expect(find.textContaining('Expired'), findsOneWidget);
-    expect(find.text('Stop sharing'), findsOneWidget);
+    expect(find.text('a@example.com'), findsOneWidget);
+    expect(find.text('Anyone with the link'), findsOneWidget);
+    expect(find.text('Office · 2.0 KB · 1 of 5 downloads'), findsNWidgets(2));
+    expect(find.textContaining('Expires'), findsOneWidget);
+    expect(find.text('Active'), findsOneWidget);
+    expect(find.text('Expired'), findsOneWidget);
+    expect(find.byTooltip('Stop sharing'), findsOneWidget);
+    // Active comes first.
+    expect(tester.getTopLeft(find.text('report.pdf')).dy, lessThan(tester.getTopLeft(find.text('old.txt')).dy));
   });
 
-  testWidgets('stops a share after confirming, and shows it as stopped', (tester) async {
+  testWidgets('finds shares by name, desktop or email', (tester) async {
+    await pump(tester, [
+      _share('s1', 'report.pdf', recipients: ['ann@example.com']),
+      _share('s2', 'photos', status: 'expired'),
+    ]);
+    await tester.enterText(find.byType(TextField), 'ANN@');
+    await tester.pump();
+    expect(find.text('report.pdf'), findsOneWidget);
+    expect(find.text('photos'), findsNothing);
+    expect(find.text('RECENT · 1'), findsNothing);
+
+    await tester.enterText(find.byType(TextField), 'nothing like it');
+    await tester.pump();
+    expect(find.text('No shares match “nothing like it”.'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Clear'));
+    await tester.pump();
+    expect(find.text('report.pdf'), findsOneWidget);
+    expect(find.text('photos'), findsOneWidget);
+  });
+
+  testWidgets('stops a share after confirming, and moves it to Recent', (tester) async {
     final session = await pump(tester, [_share('s1', 'report.pdf')]);
 
-    await tester.tap(find.text('Stop sharing'));
+    await tester.tap(find.byTooltip('Stop sharing'));
     await tester.pumpAndSettle();
     expect(find.text('Stop sharing?'), findsOneWidget);
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
     expect(session.calls.where((c) => c.$1 == shareRevokeProcedure), isEmpty);
 
-    await tester.tap(find.text('Stop sharing'));
+    await tester.tap(find.byTooltip('Stop sharing'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Stop sharing'));
     await tester.pumpAndSettle();
     expect(session.calls.where((c) => c.$1 == shareRevokeProcedure).single.$2, ['s1']);
-    expect(find.textContaining('Stopped'), findsOneWidget);
-    expect(find.text('Stop sharing'), findsNothing);
+    expect(find.text('Stopped'), findsOneWidget);
+    expect(find.text('RECENT · 1'), findsOneWidget);
+    expect(find.byTooltip('Stop sharing'), findsNothing);
   });
 
   testWidgets('shows a stopped share as stopped even when the reload fails', (tester) async {
     final session = await pump(tester, [_share('s1', 'report.pdf')]);
     session.failLists = true;
 
-    await tester.tap(find.text('Stop sharing'));
+    await tester.tap(find.byTooltip('Stop sharing'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Stop sharing'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Stopped'), findsOneWidget);
-    expect(find.text('Stop sharing'), findsNothing);
+    expect(find.text('Stopped'), findsOneWidget);
+    expect(find.byTooltip('Stop sharing'), findsNothing);
     expect(find.text('Could not load your shares. Check your connection and try again.'), findsOneWidget);
   });
 }

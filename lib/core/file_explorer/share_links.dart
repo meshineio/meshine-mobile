@@ -179,6 +179,7 @@ class ShareRecord {
   final int downloads;
   final ShareStatus status;
   final bool revoked;
+  final DateTime? createdAt;
 
   const ShareRecord({
     required this.id,
@@ -192,11 +193,12 @@ class ShareRecord {
     this.downloads = 0,
     this.status = ShareStatus.unknown,
     this.revoked = false,
+    this.createdAt,
   });
 
   factory ShareRecord.fromMap(Map<dynamic, dynamic> map) {
     int? asInt(Object? v) => v is num ? v.toInt() : null;
-    final notAfter = map['not_after'];
+    DateTime? asTime(Object? v) => v is String ? DateTime.tryParse(v)?.toLocal() : null;
     final recipients = map['recipients'];
     return ShareRecord(
       id: '${map['id'] ?? ''}',
@@ -205,17 +207,21 @@ class ShareRecord {
       size: asInt(map['size']),
       desktopName: '${map['desktop_name'] ?? ''}',
       recipients: recipients is List ? [for (final r in recipients) '$r'] : const [],
-      notAfter: notAfter is String ? DateTime.tryParse(notAfter)?.toLocal() : null,
+      notAfter: asTime(map['not_after']),
       maxDownloads: asInt(map['max_downloads']),
       downloads: asInt(map['downloads']) ?? 0,
       status: _status(map['status']),
       revoked: map['revoked_at'] != null,
+      createdAt: asTime(map['created_at']),
     );
   }
 
   /// Whether it can still be stopped. By [revoked], not [status], as on the website: a share
   /// whose sharer lost admin shows as stopped, but would work again if they got it back.
   bool get canStop => !revoked && status != ShareStatus.expired;
+
+  /// Whether its link can still be used, now or later.
+  bool get isActive => canStop && (status == ShareStatus.available || status == ShareStatus.notYet);
 
   /// This share once stopped.
   ShareRecord stopped() => ShareRecord(
@@ -230,6 +236,7 @@ class ShareRecord {
     downloads: downloads,
     status: ShareStatus.revoked,
     revoked: true,
+    createdAt: createdAt,
   );
 }
 
