@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:deskconn_mobile_app/widgets/pinch_listener.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -9,10 +10,12 @@ import 'package:flutter/services.dart';
 import 'package:deskconn_mobile_app/theme/system_ui.dart';
 import 'package:deskconn_mobile_app/theme/terminal_colors.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:xterm/core.dart';
 import 'package:xterm/ui.dart' hide TerminalController;
 import 'package:xterm/ui.dart' as xterm show SelectionMode, TerminalController;
+
 import 'terminal_controller.dart';
 import 'terminal_launcher.dart';
 import 'terminal_session_store.dart';
@@ -737,8 +740,10 @@ class TerminalPane extends StatefulWidget {
 }
 
 class _TerminalPaneState extends State<TerminalPane> with WidgetsBindingObserver {
-  static const double _minFontSize = 8;
-  static const double _maxFontSize = 32;
+  static const String _prefKeyFontSize = 'terminal_font_size';
+  static const double _defaultFontSize = 12;
+  static const double _minFontSize = 6;
+  static const double _maxFontSize = 20;
   static const Duration _tapTimeout = Duration(milliseconds: 500);
 
   final xterm.TerminalController _xtermController = xterm.TerminalController();
@@ -749,8 +754,12 @@ class _TerminalPaneState extends State<TerminalPane> with WidgetsBindingObserver
   late final TerminalLinkRepaint _linkRepaint;
   final GlobalKey _linkAreaKey = GlobalKey();
 
-  double _fontSize = 14;
-  double _fontSizeOnScaleStart = 14;
+  /// The size of the last pinch, kept so that a reopened terminal is laid out at it at once: laid
+  /// out larger first, a full-screen app's rows that don't fit would be lost.
+  static double _savedFontSize = _defaultFontSize;
+
+  double _fontSize = _savedFontSize;
+  double _fontSizeOnPinchStart = _savedFontSize;
   bool _isLoading = false;
   Object? _startError;
   late final VoidCallback _onStarted;
@@ -771,6 +780,7 @@ class _TerminalPaneState extends State<TerminalPane> with WidgetsBindingObserver
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    unawaited(_loadFontSize());
     _linkRepaint = TerminalLinkRepaint(widget.controller.terminal);
     _xtermController.addListener(_syncSelection);
 
@@ -979,23 +989,18 @@ class _TerminalPaneState extends State<TerminalPane> with WidgetsBindingObserver
               }
               return false;
             },
-            child: Listener(
-              onPointerDown: _handlePointerDown,
-              onPointerMove: _handlePointerMove,
-              onPointerUp: _handlePointerUp,
-              onPointerCancel: (_) {
-                _pointerDownPosition = null;
-                _longPressTimer?.cancel();
-              },
-              child: GestureDetector(
-                onScaleStart: (_) => _fontSizeOnScaleStart = _fontSize,
-                onScaleUpdate: (details) {
-                  if (details.pointerCount < 2) return;
-                  final newSize = (_fontSizeOnScaleStart * details.scale).clamp(_minFontSize, _maxFontSize);
-                  if ((newSize - _fontSize).abs() >= 0.5) {
-                    setState(() => _fontSize = newSize);
-                    WidgetsBinding.instance.addPostFrameCallback((_) => _syncSelection());
-                  }
+            child: PinchListener(
+              claimGesture: true,
+              onStart: _startPinch,
+              onUpdate: _pinchTo,
+              onEnd: _saveFontSize,
+              child: Listener(
+                onPointerDown: _handlePointerDown,
+                onPointerMove: _handlePointerMove,
+                onPointerUp: _handlePointerUp,
+                onPointerCancel: (_) {
+                  _pointerDownPosition = null;
+                  _longPressTimer?.cancel();
                 },
                 child: TerminalView(
                   widget.controller.terminal,
@@ -1281,6 +1286,36 @@ class _TerminalPaneState extends State<TerminalPane> with WidgetsBindingObserver
       buffer.createAnchor(terminal.viewWidth, buffer.height - 1),
       mode: xterm.SelectionMode.line,
     );
+  }
+
+  Future<void> _loadFontSize() async {
+    final saved = (await SharedPreferences.getInstance()).getDouble(_prefKeyFontSize) ?? _defaultFontSize;
+    final size = saved.clamp(_minFontSize, _maxFontSize);
+    if (size == _savedFontSize) return;
+    _savedFontSize = size;
+    if (mounted) setState(() => _fontSize = size);
+  }
+
+  void _saveFontSize() {
+    final size = _fontSize;
+    // A trackpad scroll also ends here, without a change.
+    if (size == _savedFontSize) return;
+    _savedFontSize = size;
+    unawaited(SharedPreferences.getInstance().then((prefs) => prefs.setDouble(_prefKeyFontSize, size)));
+  }
+
+  void _startPinch() {
+    _fontSizeOnPinchStart = _fontSize;
+    // The fingers are neither pressing nor tapping a link.
+    _longPressTimer?.cancel();
+    _pendingLink = null;
+  }
+
+  void _pinchTo(double scale) {
+    final size = (_fontSizeOnPinchStart * scale).clamp(_minFontSize, _maxFontSize);
+    if (size == _fontSize) return;
+    setState(() => _fontSize = size);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _syncSelection());
   }
 
   void _handlePointerDown(PointerDownEvent event) {

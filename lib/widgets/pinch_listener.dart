@@ -1,6 +1,7 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 
-/// Reports a two-finger pinch as a scale relative to where the pinch started.
+/// Reports a two-finger or trackpad pinch as a scale relative to where the pinch started.
 ///
 /// It watches raw pointers instead of joining the gesture arena, so one-finger
 /// scrolling, taps and text selection in [child] keep working as before.
@@ -8,9 +9,19 @@ class PinchListener extends StatefulWidget {
   final VoidCallback onStart;
   final ValueChanged<double> onUpdate;
   final VoidCallback? onEnd;
+
+  /// Whether a second finger takes both fingers from [child], so that a pinch doesn't also scroll it.
+  final bool claimGesture;
   final Widget child;
 
-  const PinchListener({super.key, required this.onStart, required this.onUpdate, this.onEnd, required this.child});
+  const PinchListener({
+    super.key,
+    required this.onStart,
+    required this.onUpdate,
+    this.onEnd,
+    this.claimGesture = false,
+    required this.child,
+  });
 
   @override
   State<PinchListener> createState() => _PinchListenerState();
@@ -20,17 +31,41 @@ class _PinchListenerState extends State<PinchListener> {
   final Map<int, Offset> _pointers = {};
   double? _startDistance;
 
+  /// The scrollable in [PinchListener.child] that a finger is dragging.
+  BuildContext? _dragged;
+
   double get _distance {
     final points = _pointers.values.take(2).toList();
     return (points[0] - points[1]).distance;
   }
 
+  bool _handleScroll(ScrollNotification notification) {
+    if (notification is ScrollStartNotification && notification.dragDetails != null) {
+      _dragged = notification.context;
+    } else if (notification is ScrollEndNotification) {
+      _dragged = null;
+    }
+    return false;
+  }
+
+  /// Ends a drag that won its gesture before the second finger came down.
+  void _stopScroll() {
+    final dragged = _dragged;
+    if (dragged == null || !dragged.mounted) return;
+    final position = Scrollable.of(dragged).position;
+    position.jumpTo(position.pixels);
+  }
+
+  void _start() {
+    _startDistance = _distance;
+    widget.onStart();
+  }
+
   void _down(PointerDownEvent event) {
     _pointers[event.pointer] = event.position;
-    if (_pointers.length == 2) {
-      _startDistance = _distance;
-      widget.onStart();
-    }
+    if (_pointers.length != 2) return;
+    _start();
+    if (widget.claimGesture) _stopScroll();
   }
 
   void _move(PointerMoveEvent event) {
@@ -42,21 +77,66 @@ class _PinchListenerState extends State<PinchListener> {
   }
 
   void _up(PointerEvent event) {
+    final measured = _pointers.keys.take(2).contains(event.pointer);
     _pointers.remove(event.pointer);
-    if (_startDistance != null && _pointers.length < 2) {
+    if (_startDistance == null) return;
+    if (_pointers.length < 2) {
       _startDistance = null;
       widget.onEnd?.call();
+    } else if (measured) {
+      // Another finger takes over: measure from where this pair is now.
+      _start();
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    return Listener(
+    final listener = Listener(
       onPointerDown: _down,
       onPointerMove: _move,
       onPointerUp: _up,
       onPointerCancel: _up,
+      onPointerPanZoomStart: (_) => widget.onStart(),
+      onPointerPanZoomUpdate: (event) => widget.onUpdate(event.scale),
+      onPointerPanZoomEnd: (_) => widget.onEnd?.call(),
       child: widget.child,
     );
+    if (!widget.claimGesture) return listener;
+    return RawGestureDetector(
+      gestures: {
+        _TwoFingerRecognizer: GestureRecognizerFactoryWithHandlers<_TwoFingerRecognizer>(
+          _TwoFingerRecognizer.new,
+          (_) {},
+        ),
+      },
+      child: NotificationListener<ScrollNotification>(onNotification: _handleScroll, child: listener),
+    );
   }
+}
+
+/// Wins the gesture arena as soon as a second finger is down, and never for one finger.
+class _TwoFingerRecognizer extends OneSequenceGestureRecognizer {
+  _TwoFingerRecognizer() : super(supportedDevices: const {PointerDeviceKind.touch});
+
+  final Set<int> _pointers = {};
+
+  @override
+  void addAllowedPointer(PointerDownEvent event) {
+    super.addAllowedPointer(event);
+    _pointers.add(event.pointer);
+    if (_pointers.length >= 2) resolve(GestureDisposition.accepted);
+  }
+
+  @override
+  void handleEvent(PointerEvent event) {
+    if (event is! PointerUpEvent && event is! PointerCancelEvent) return;
+    _pointers.remove(event.pointer);
+    stopTrackingPointer(event.pointer);
+  }
+
+  @override
+  void didStopTrackingLastPointer(int pointer) => resolve(GestureDisposition.rejected);
+
+  @override
+  String get debugDescription => 'two fingers';
 }
