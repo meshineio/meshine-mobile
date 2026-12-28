@@ -1,3 +1,4 @@
+import 'package:deskconn_mobile_app/core/app_foreground.dart';
 import 'package:deskconn_mobile_app/core/auth/standalone_login.dart';
 import 'package:deskconn_mobile_app/core/wamp/cloud_connection_manager.dart';
 import 'package:deskconn_mobile_app/core/wamp/core_client.dart' hide Invocation;
@@ -38,6 +39,41 @@ void main() {
     });
     expect(result, 'restored');
     expect(attempts, 2);
+  });
+
+  test('cloud sessions share a connection until it may have died', () async {
+    final cloud = CloudConnectionManager();
+    final foreground = AppForeground.instance.isForeground;
+    addTearDown(() => foreground.value = true);
+    addTearDown(cloud.close);
+
+    var pool = cloud.pool;
+    expect(cloud.pool, same(pool));
+    void expectRenewed(String reason) {
+      expect(cloud.pool, isNot(same(pool)), reason: reason);
+      pool = cloud.pool;
+    }
+
+    foreground.value = false;
+    expectRenewed('the app left the screen');
+    foreground.value = true;
+    expectRenewed('the app is back, perhaps after the phone slept');
+    await cloud.close();
+    expectRenewed('the network or the protocol changed');
+  });
+
+  test('a machine whose heartbeat failed is reconnected over a new cloud connection', () async {
+    const realm = 'test.heartbeat.pool';
+    final manager = DesktopConnectionManager();
+    addTearDown(() => manager.release(realm));
+    addTearDown(CloudConnectionManager().close);
+    final pool = CloudConnectionManager().pool;
+    manager.cacheConnection(realm, DesktopConnection(session: _DeadSession(), isP2P: false));
+
+    await manager.verifyConnections();
+
+    expect(manager.peek(realm), isNull);
+    expect(CloudConnectionManager().pool, isNot(same(pool)));
   });
 
   test('work that fails by itself does not run again', () async {
@@ -101,4 +137,15 @@ class _Session implements Session {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// A session on a connection that died.
+class _DeadSession extends _Session {
+  @override
+  Future<Result> call(
+    String uri, {
+    List<dynamic>? args,
+    Map<String, dynamic>? kwargs,
+    Map<String, dynamic>? options,
+  }) async => throw StateError('the connection died');
 }

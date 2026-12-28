@@ -3,6 +3,7 @@ import 'dart:async';
 
 import 'package:deskconn_mobile_app/core/auth/standalone_login.dart';
 import 'package:flutter/foundation.dart';
+import 'package:deskconn_mobile_app/core/wamp/cloud_connection_manager.dart';
 import 'package:deskconn_mobile_app/core/wamp/core_client.dart';
 import 'package:deskconn_mobile_app/core/wamp/core_webrtc.dart' as web_rtc;
 import 'package:deskconn_mobile_app/core/constants.dart';
@@ -841,6 +842,7 @@ class DesktopConnectionManager {
         final connected = connection.session.isConnected();
         _log('heartbeat failed key=$key strict=$strict connected=$connected misses=$misses error=$e');
         if (shouldDropAfterHeartbeatFailure(strict: strict, connected: connected, misses: misses)) {
+          CloudConnectionManager().renewConnection();
           await _dropConnection(key, connection, reason: strict ? 'network changed' : 'heartbeat failed');
         }
       }

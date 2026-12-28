@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:deskconn_mobile_app/core/app_foreground.dart';
 import 'package:deskconn_mobile_app/core/constants.dart';
 import 'package:deskconn_mobile_app/core/network/connectivity_service.dart';
 import 'package:deskconn_mobile_app/core/wamp/cloud_protocol.dart';
@@ -13,10 +14,16 @@ class CloudConnectionManager {
 
   CloudConnectionManager._() {
     ConnectivityService().onNetworkChanged.listen((_) => unawaited(close()));
+    AppForeground.instance.isForeground.addListener(renewConnection);
   }
 
-  // Each XConn client session owns its transport. Drop them together on a
-  // network change so the next connection uses the new route.
+  // Cloud sessions share one connection. Drop it with them on a network change
+  // so the next connection uses the new route.
+  TransportPool? _pool;
+
+  @visibleForTesting
+  TransportPool get pool => _pool ??= TransportPool();
+
   final _sessions = <Session>{};
   int _generation = 0;
 
@@ -39,7 +46,7 @@ class CloudConnectionManager {
     final generation = _generation;
     try {
       final session = await _withRetry(
-        () => connectSession(protocol.apply(DeskconnConfig.routerUrl), realm, config),
+        () => connectSession(protocol.apply(DeskconnConfig.routerUrl), realm, config, pool: pool),
         generation: generation,
       );
       if (generation != _generation) {
@@ -71,10 +78,21 @@ class CloudConnectionManager {
     }
   }
 
+  /// Has the next session dial a new connection. Open ones keep theirs, which closes with the last.
+  ///
+  /// A connection may have died unnoticed while the phone slept, and joining it would wait for a
+  /// timeout. An idle one would also keep the phone awake in the background.
+  void renewConnection() {
+    final pool = _pool;
+    _pool = null;
+    if (pool != null) unawaited(pool.close());
+  }
+
   Future<void> close() async {
     _generation++;
     final sessions = _sessions.toList();
     _sessions.clear();
+    renewConnection();
     await Future.wait(sessions.map((session) => session.close()));
   }
 

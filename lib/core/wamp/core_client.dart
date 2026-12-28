@@ -11,7 +11,7 @@ import 'package:xconn/xconn.dart' as core;
 export 'package:xconn/auth.dart';
 export 'package:xconn/serializers.dart';
 export 'package:xconn/xconn.dart'
-    show ApplicationError, ClientConfig, Result, Invocation, Event, ConnectionPath, DirectConfig;
+    show ApplicationError, ClientConfig, TransportPool, Result, Invocation, Event, ConnectionPath, DirectConfig;
 
 class Session {
   Session(this.native, {Future<void> Function()? release}) : _release = release;
@@ -103,12 +103,16 @@ core.ClientConfig clientConfig({
 Uint8List _decodeHex(String hex) =>
     Uint8List.fromList([for (var i = 0; i < hex.length; i += 2) int.parse(hex.substring(i, i + 2), radix: 16)]);
 
-Future<Session> connectSession(String url, String realm, core.ClientConfig config) async {
+/// Sessions given the same [pool] share one connection to the router.
+Future<Session> connectSession(String url, String realm, core.ClientConfig config, {core.TransportPool? pool}) async {
   final uri = Uri.parse(url.contains('://') ? url : 'xconn://$url');
   unawaited(logDnsCandidates(uri.host));
   final native = await traceConnection(
     'WAMP connect host=${uri.host} realm=$realm',
-    () => core.Client(config: config).connect(uri.toString(), realm).timeout(const Duration(seconds: 15)),
+    () => core.Client(
+      config: config,
+      transportPool: pool,
+    ).connect(uri.toString(), realm).timeout(const Duration(seconds: 15)),
   );
   return Session(native);
 }
