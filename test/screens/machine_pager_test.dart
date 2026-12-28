@@ -55,9 +55,6 @@ Finder _visible(String name) => find.text('page $name').hitTestable();
 
 Finder _chip(String name) => find.textContaining(RegExp('^$name '), findRichText: true);
 
-double _indicatorOpacity(WidgetTester tester) =>
-    tester.widget<AnimatedOpacity>(find.byType(AnimatedOpacity).first).opacity;
-
 void main() {
   group('a tapped notification', () {
     tearDown(() => OpenTargets.instance.pending.value = null);
@@ -94,91 +91,42 @@ void main() {
     });
   });
 
-  testWidgets('swiping left opens the next machine', (tester) async {
-    await _Harness().pump(tester);
-
-    await tester.drag(find.byType(PageView), const Offset(-500, 0));
+  /// Switches to [realm] the only way left besides the Machines button: a tapped notification.
+  Future<void> switchTo(WidgetTester tester, String realm) async {
+    OpenTargets.instance.pending.value = OpenTarget(realm: realm);
     await tester.pumpAndSettle();
+  }
 
-    expect(_visible('Two'), findsOneWidget);
-  });
-
-  testWidgets('swiping right opens the previous machine', (tester) async {
+  testWidgets('swiping left or right keeps the current machine', (tester) async {
     await _Harness().pump(tester, realm: 'r2');
 
-    await tester.drag(find.byType(PageView), const Offset(500, 0));
-    await tester.pumpAndSettle();
-
-    expect(_visible('One'), findsOneWidget);
-  });
-
-  testWidgets('stops at the last machine instead of wrapping around', (tester) async {
-    await _Harness().pump(tester, realm: 'r3');
-
-    await tester.drag(find.byType(PageView), const Offset(-500, 0));
-    await tester.pumpAndSettle();
-
-    expect(_visible('Three'), findsOneWidget);
-    expect(_visible('One'), findsNothing);
-  });
-
-  testWidgets('an up or down swipe does not switch machines', (tester) async {
-    await _Harness().pump(tester);
-
-    final gesture = await tester.startGesture(tester.getCenter(find.byType(PageView)));
-    await gesture.moveBy(const Offset(-4, -30));
-    await tester.pump();
-    for (var i = 0; i < 10; i++) {
-      await gesture.moveBy(const Offset(-50, -20));
-      await tester.pump();
+    for (final dx in [-500.0, 500.0]) {
+      await tester.drag(find.byType(PageView), Offset(dx, 0));
+      await tester.pumpAndSettle();
+      expect(_visible('Two'), findsOneWidget);
+      expect(_chip('Two'), findsOneWidget);
     }
-    await gesture.up();
+  });
+
+  testWidgets('a fling does not switch machines either', (tester) async {
+    await _Harness().pump(tester);
+
+    await tester.fling(find.byType(PageView), const Offset(-300, 0), 3000);
     await tester.pumpAndSettle();
 
     expect(_visible('One'), findsOneWidget);
   });
 
-  testWidgets('machine dots show only while swiping', (tester) async {
+  testWidgets('shows no machine dots', (tester) async {
     await _Harness().pump(tester);
-    expect(_indicatorOpacity(tester), 0);
 
-    final gesture = await tester.startGesture(tester.getCenter(find.byType(PageView)));
-    await gesture.moveBy(const Offset(-40, 0));
-    await gesture.moveBy(const Offset(-80, 0));
-    await tester.pump();
-    expect(_indicatorOpacity(tester), 1);
-
-    await gesture.up();
-    await tester.pumpAndSettle();
-    await tester.pump(const Duration(seconds: 1));
-    await tester.pumpAndSettle();
-    expect(_indicatorOpacity(tester), 0);
-  });
-
-  testWidgets('an open app keeps the machine from switching', (tester) async {
-    final harness = _Harness();
-    await harness.pump(tester);
-    harness.handles['r1']!.appOpen.value = true;
+    await tester.drag(find.byType(PageView), const Offset(-200, 0));
     await tester.pump();
 
-    await tester.drag(find.byType(PageView), const Offset(-500, 0));
-    await tester.pumpAndSettle();
-
-    expect(_visible('One'), findsOneWidget);
-  });
-
-  testWidgets('the bottom bar stays in place while swiping', (tester) async {
-    await _Harness().pump(tester);
-    final before = tester.getRect(find.text('Apps'));
-
-    final gesture = await tester.startGesture(tester.getCenter(find.byType(PageView)));
-    await gesture.moveBy(const Offset(-40, 0));
-    await gesture.moveBy(const Offset(-200, 0));
-    await tester.pump();
-
-    expect(tester.getRect(find.text('Apps')), before);
-    await gesture.up();
-    await tester.pumpAndSettle();
+    expect(
+      find.byWidgetPredicate((w) => w is Container && w.constraints == BoxConstraints.tight(const Size(7, 7))),
+      findsNothing,
+    );
   });
 
   testWidgets('settings opens above the bar and apps goes back', (tester) async {
@@ -196,10 +144,10 @@ void main() {
   });
 
   testWidgets('apps opens recents for the machine on screen', (tester) async {
+    addTearDown(() => OpenTargets.instance.pending.value = null);
     final harness = _Harness();
     await harness.pump(tester);
-    await tester.drag(find.byType(PageView), const Offset(-500, 0));
-    await tester.pumpAndSettle();
+    await switchTo(tester, 'r2');
 
     await tester.tap(find.text('Apps'));
     await tester.pump();
@@ -208,19 +156,12 @@ void main() {
   });
 
   testWidgets('the status chip stays in place and shows the new machine after a switch', (tester) async {
+    addTearDown(() => OpenTargets.instance.pending.value = null);
     await _Harness().pump(tester);
     expect(_chip('One'), findsOneWidget);
     final before = tester.getRect(_chip('One'));
 
-    final gesture = await tester.startGesture(tester.getCenter(find.byType(PageView)));
-    await gesture.moveBy(const Offset(-40, 0));
-    await gesture.moveBy(const Offset(-150, 0));
-    await tester.pump();
-    expect(tester.getRect(_chip('One')), before);
-
-    await gesture.moveBy(const Offset(-300, 0));
-    await gesture.up();
-    await tester.pumpAndSettle();
+    await switchTo(tester, 'r2');
 
     expect(_chip('Two'), findsOneWidget);
     expect(_chip('One'), findsNothing);
@@ -235,15 +176,5 @@ void main() {
     await tester.pump();
 
     expect(_chip('One'), findsNothing);
-  });
-
-  testWidgets('machine dots sit above the status chip', (tester) async {
-    await _Harness().pump(tester);
-
-    final dots = tester.getRect(find.byType(AnimatedOpacity).first);
-    final chipTop = tester.getRect(_chip('One')).top - 6;
-
-    expect(dots.bottom, lessThanOrEqualTo(chipTop));
-    expect(dots.top, greaterThanOrEqualTo(chipTop - 14));
   });
 }
