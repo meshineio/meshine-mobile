@@ -166,6 +166,19 @@ void main() {
       );
       addTearDown(routed.close);
       await features(routed, fixture, 'routed');
+      final pool = TransportPool();
+      Future<Session> join() => connectSession(
+        'xconn://${fixture['quic']}',
+        fixture['realm'] as String,
+        ClientConfig(authenticator: AnonymousAuthenticator('client'), serializer: MsgPackSerializer()),
+        pool: pool,
+      );
+      final sibling = await join();
+      final shared = await join();
+      addTearDown(shared.close);
+      await sibling.close();
+      await pool.close();
+      await features(shared, fixture, 'shared');
       final direct = await rtc.connectWAMP(
         rtc.ClientConfig(
           realm: fixture['realm'] as String,
