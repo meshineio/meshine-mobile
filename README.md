@@ -58,8 +58,8 @@ flutter run -d DEVICE_ID
 
 XConn is installed from pub.dev with an automatic native-library download.
 A Rust toolchain and sibling XConn checkout are not needed for normal builds.
-See [platform setup](docs/development.md) for supported native targets,
-self-hosted configuration, and Windows troubleshooting.
+See [platform setup](docs/development.md) for supported native targets
+and self-hosted configuration.
 
 ## Build and checks
 
