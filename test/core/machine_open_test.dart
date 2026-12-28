@@ -65,11 +65,23 @@ void main() {
       expect(manager.peek(realm)?.isAgentOnline, isTrue);
     });
   });
+
+  test('a machine opens again without waiting for its last connection to close', () async {
+    const realm = 'test.open.again';
+    login.closing = Completer<void>().future;
+    await open(realm);
+    await manager.release(realm);
+
+    final watch = Stopwatch()..start();
+    await open(realm);
+    expect(watch.elapsed, lessThan(const Duration(seconds: 1)));
+  });
 }
 
 class _Login implements StandaloneLogin {
   final sessions = <_Session>[];
   FutureOr<void> Function() onPing = () {};
+  Future<void> closing = Future.value();
 
   @override
   Future<Session> connect(String realm, {bool direct = false}) async {
@@ -116,7 +128,10 @@ class _Session implements Session {
   Future<String?> directError() async => null;
 
   @override
-  Future<void> close() async => connected = false;
+  Future<void> close() {
+    connected = false;
+    return _login.closing;
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

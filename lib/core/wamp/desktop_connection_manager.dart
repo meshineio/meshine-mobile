@@ -255,15 +255,11 @@ class DesktopConnectionManager {
     }).ignore();
   }
 
-  Future<void> _awaitWebRtcDisposeCooldown(String realm, {bool capWait = false}) async {
-    // A close on a dead network can take its full leave timeout. A managed connect's hub part need
-    // not wait it out, its peer negotiation retries; a legacy WebRTC connect waits for every
-    // close, as the desktop cannot have two peers from this client at once.
+  /// Waits for the realm's closing sessions, and a while more, before a legacy WebRTC connect. A
+  /// managed one needs no wait: the desktop keeps each of its peers apart.
+  Future<void> _awaitWebRtcDisposeCooldown(String realm) async {
     final pending = List.of(_pendingWebRtcDisposes[realm] ?? const <Future<void>>[]);
-    await Future.wait([
-      for (final close in pending)
-        (capWait ? close.timeout(_disposeWaitLimit, onTimeout: () {}) : close).catchError((_) {}),
-    ]);
+    await Future.wait([for (final close in pending) close.catchError((_) {})]);
     final lastDispose = _lastWebRtcDisposeAt[realm];
     if (lastDispose == null) return;
     final remaining = _webRtcDisposeCooldown - DateTime.now().difference(lastDispose);
@@ -448,10 +444,7 @@ class DesktopConnectionManager {
 
     _log('connect start realm=$realm webrtcPreferred=$webRtcEnabled legacy=$legacyDirect');
 
-    // A session asking for a direct path starts negotiating as it opens, so it waits out the
-    // desktop's teardown of the previous peer first.
     final managedDirect = willUseWebRtc && !legacyDirect;
-    if (managedDirect) await _awaitWebRtcDisposeCooldown(realm, capWait: true);
 
     final standalone = StandaloneLogin.active;
     final signalingSession = standalone != null
@@ -567,7 +560,6 @@ class DesktopConnectionManager {
     }
   }
 
-  static const _disposeWaitLimit = Duration(seconds: 2);
   static const _directPollInterval = Duration(seconds: 2);
   static const _directUnsupportedRecheck = Duration(seconds: 30);
 
