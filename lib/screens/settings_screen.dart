@@ -1,4 +1,3 @@
-import 'package:deskconn_mobile_app/core/responsive.dart';
 import 'package:deskconn_mobile_app/providers/session_provider.dart';
 import 'package:deskconn_mobile_app/providers/theme_provider.dart';
 import 'package:deskconn_mobile_app/screens/account_screen.dart';
@@ -7,13 +6,9 @@ import 'package:deskconn_mobile_app/screens/shares_screen.dart';
 import 'package:deskconn_mobile_app/screens/sign_in_screen.dart';
 import 'package:deskconn_mobile_app/theme/spacing.dart';
 import 'package:deskconn_mobile_app/widgets/app_card.dart';
-import 'package:deskconn_mobile_app/widgets/app_shell.dart';
 import 'package:deskconn_mobile_app/widgets/settings_tile.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-
-const String prefKeyDockAutoHide = 'dock_auto_hide';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -23,29 +18,6 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  bool _dockAutoHide = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _loadPrefs();
-  }
-
-  Future<void> _loadPrefs() async {
-    final prefs = await SharedPreferences.getInstance();
-    if (!mounted) return;
-    setState(() {
-      _dockAutoHide = prefs.getBool(prefKeyDockAutoHide) ?? false;
-    });
-  }
-
-  Future<void> _setDockAutoHide(bool value) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(prefKeyDockAutoHide, value);
-    if (!mounted) return;
-    setState(() => _dockAutoHide = value);
-  }
-
   Future<void> _chooseTheme(BuildContext context) async {
     await showDialog<void>(
       context: context,
@@ -101,9 +73,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget build(BuildContext context) {
     final theme = context.watch<ThemeProvider>();
 
-    return AppShell(
-      title: 'Settings',
-      currentSection: AppShellSection.settings,
+    return Scaffold(
+      appBar: AppBar(title: const Text('Settings')),
       body: ListView(
         padding: const EdgeInsets.all(DeskconnSpacing.md),
         children: [
@@ -131,16 +102,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     title: 'Shares',
                     trailing: const Icon(Icons.chevron_right, size: 20),
                     onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SharesScreen())),
-                  ),
-                ],
-                if (isDesktopLayout(context)) ...[
-                  const AppCardDivider(),
-                  SwitchListTile(
-                    secondary: const Icon(Icons.dock_outlined),
-                    title: const Text('Auto-hide dock'),
-                    subtitle: const Text('Hide the dock until you move the pointer to the bottom edge'),
-                    value: _dockAutoHide,
-                    onChanged: _setDockAutoHide,
                   ),
                 ],
                 const AppCardDivider(),

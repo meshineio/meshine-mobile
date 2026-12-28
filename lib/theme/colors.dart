@@ -52,9 +52,6 @@ class DeskconnPalette extends ThemeExtension<DeskconnPalette> {
   final Color fileTextSubtle;
   final Color googleBlue;
 
-  /// Brand block at the top of a drawer, and the text and icons on it.
-  final Color drawerHeader;
-  final Color onDrawerHeader;
   final Color iconFile;
   final Color iconFolder;
   final Color iconSymlink;
@@ -98,8 +95,6 @@ class DeskconnPalette extends ThemeExtension<DeskconnPalette> {
     required this.fileTileText,
     required this.fileTextSubtle,
     required this.googleBlue,
-    required this.drawerHeader,
-    required this.onDrawerHeader,
     required this.iconFile,
     required this.iconFolder,
     required this.iconSymlink,
@@ -140,8 +135,6 @@ class DeskconnPalette extends ThemeExtension<DeskconnPalette> {
     fileTileText: Color(0xFF2F323A),
     fileTextSubtle: Color(0xFF5C5F68),
     googleBlue: Color(0xFF1A73E8),
-    drawerHeader: DeskconnColors.primary,
-    onDrawerHeader: DeskconnColors.onPrimary,
     iconFile: Color(0xFF565F72),
     iconFolder: Color(0xFF565F72),
     iconSymlink: Color(0xFF64748B),
@@ -182,8 +175,6 @@ class DeskconnPalette extends ThemeExtension<DeskconnPalette> {
     fileTileText: Color(0xFFE3E5EF),
     fileTextSubtle: Color(0xFFA8ABB5),
     googleBlue: Color(0xFF1A73E8),
-    drawerHeader: DeskconnColors.darkSurfaceTint,
-    onDrawerHeader: DeskconnColors.darkOnSurface,
     iconFile: Color(0xFFBDC7DC),
     iconFolder: Color(0xFFBDC7DC),
     iconSymlink: Color(0xFFCBD5E1),
@@ -229,8 +220,6 @@ class DeskconnPalette extends ThemeExtension<DeskconnPalette> {
     Color? fileTileText,
     Color? fileTextSubtle,
     Color? googleBlue,
-    Color? drawerHeader,
-    Color? onDrawerHeader,
     Color? iconFile,
     Color? iconFolder,
     Color? iconSymlink,
@@ -270,8 +259,6 @@ class DeskconnPalette extends ThemeExtension<DeskconnPalette> {
       fileTileText: fileTileText ?? this.fileTileText,
       fileTextSubtle: fileTextSubtle ?? this.fileTextSubtle,
       googleBlue: googleBlue ?? this.googleBlue,
-      drawerHeader: drawerHeader ?? this.drawerHeader,
-      onDrawerHeader: onDrawerHeader ?? this.onDrawerHeader,
       iconFile: iconFile ?? this.iconFile,
       iconFolder: iconFolder ?? this.iconFolder,
       iconSymlink: iconSymlink ?? this.iconSymlink,
@@ -316,8 +303,6 @@ class DeskconnPalette extends ThemeExtension<DeskconnPalette> {
       fileTileText: Color.lerp(fileTileText, other.fileTileText, t)!,
       fileTextSubtle: Color.lerp(fileTextSubtle, other.fileTextSubtle, t)!,
       googleBlue: Color.lerp(googleBlue, other.googleBlue, t)!,
-      drawerHeader: Color.lerp(drawerHeader, other.drawerHeader, t)!,
-      onDrawerHeader: Color.lerp(onDrawerHeader, other.onDrawerHeader, t)!,
       iconFile: Color.lerp(iconFile, other.iconFile, t)!,
       iconFolder: Color.lerp(iconFolder, other.iconFolder, t)!,
       iconSymlink: Color.lerp(iconSymlink, other.iconSymlink, t)!,
