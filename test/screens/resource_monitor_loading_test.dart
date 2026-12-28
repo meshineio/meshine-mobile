@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:deskconn_mobile_app/core/terminal/terminal_background_service.dart';
-import 'package:deskconn_mobile_app/core/wamp/core_client.dart' show ApplicationError, Result, Session;
+import 'package:deskconn_mobile_app/core/wamp/core_client.dart' show ApplicationError, ConnectionPath, Result, Session;
 import 'package:deskconn_mobile_app/core/wamp/desktop_connection_manager.dart';
 import 'package:deskconn_mobile_app/screens/resource_monitor_screen.dart';
 import 'package:deskconn_mobile_app/theme/app_theme.dart';
@@ -21,6 +21,9 @@ class _SlowSession implements Session {
 
   @override
   bool isConnected() => true;
+
+  @override
+  Future<ConnectionPath> path() async => ConnectionPath.routed;
 
   @override
   Future<void> close() async {}

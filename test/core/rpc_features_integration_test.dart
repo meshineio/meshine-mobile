@@ -8,6 +8,7 @@ import 'package:deskconn_mobile_app/core/wamp/core_client.dart';
 import 'package:deskconn_mobile_app/core/wamp/core_webrtc.dart' as rtc;
 import 'package:deskconn_mobile_app/core/wamp/file_stream_service.dart';
 import 'package:deskconn_mobile_app/core/terminal/shell_stream.dart';
+import 'package:deskconn_mobile_app/core/terminal/terminal_stream.dart';
 import 'package:deskconn_mobile_app/core/port_forward/port_forward_service.dart';
 
 Future<void> portFeatures(Session session) async {
@@ -66,6 +67,31 @@ Future<void> portFeatures(Session session) async {
   }
 }
 
+Future<void> terminalFeatures(Session session) async {
+  final shown = Completer<void>();
+  final ended = Completer<TerminalEnd>();
+  var text = '';
+  final terminal = await openTerminalSession(
+    session,
+    cols: 80,
+    rows: 24,
+    onOutput: (bytes) {
+      text += utf8.decode(bytes, allowMalformed: true);
+      if (text.contains('terminal-42') && !shown.isCompleted) shown.complete();
+    },
+    onEnd: ended.complete,
+  );
+  terminal.send(Uint8List.fromList(utf8.encode('echo terminal-\$((40+2))\r')));
+  await shown.future.timeout(const Duration(seconds: 15));
+  expect([for (final s in await listTerminalSessions(session)) s.id], [terminal.session]);
+  await terminateTerminalSession(session, terminal.session);
+  expect(await ended.future.timeout(const Duration(seconds: 15)), TerminalEnd.exited);
+  await expectLater(
+    terminateTerminalSession(session, terminal.session),
+    throwsA(isA<TerminalRefused>().having((e) => e.code, 'code', TerminalRefusal.notFound)),
+  );
+}
+
 Future<void> features(Session session, Map<String, dynamic> fixture, String label) async {
   final files = FileStreamService(session);
   final temporary = await Directory.systemTemp.createTemp('deskconn-features-');
@@ -112,6 +138,7 @@ Future<void> features(Session session, Map<String, dynamic> fixture, String labe
         }
       }),
     );
+    await terminalFeatures(session);
     await portFeatures(session);
     expect(session.isConnected(), isTrue);
   } finally {

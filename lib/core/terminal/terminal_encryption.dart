@@ -46,6 +46,18 @@ class Encryption {
     _receiveKey = await hkdf.deriveKey(secretKey: sharedSecret, info: utf8.encode('backendToFrontend'));
   }
 
+  /// The encryption of a terminal stream whose request, as [request], was sent with the call that
+  /// opened it, under keys of its own: they are made from these, the desktop's [salt] and the
+  /// request.
+  Future<Encryption> forTerminalStream(List<int> salt, List<int> request) async {
+    final hash = await Sha256().hash([...salt, ...request]);
+    final info = [...utf8.encode('deskconn-terminal-stream'), ...hash.bytes];
+    final hkdf = Hkdf(hmac: Hmac.sha256(), outputLength: 32);
+    return Encryption._(_clientKeyPair, clientPublicKey)
+      .._sendKey = await hkdf.deriveKey(secretKey: _sendKey!, info: info)
+      .._receiveKey = await hkdf.deriveKey(secretKey: _receiveKey!, info: info);
+  }
+
   Uint8List encrypt(List<int> plaintext) {
     final key = _sendKey;
     if (key == null) {

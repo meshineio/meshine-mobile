@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:deskconn_mobile_app/core/wamp/core_client.dart';
+import 'package:deskconn_mobile_app/core/wamp/session_encryption.dart';
 
 import 'terminal_encryption.dart';
 
@@ -34,9 +35,47 @@ class ShellWire {
 
   bool get isClosed => _closed;
 
+  /// Whether a session's desktop has read a request sent with the call.
+  static final Expando<bool> _readsRequests = Expando();
+
   /// Opens [procedure]'s stream and exchanges keys on it.
-  static Future<ShellWire> open(Session session, String procedure) async {
-    final stream = await session.openRPCStream(procedure);
+  static Future<ShellWire> open(Session session, String procedure) async =>
+      _exchangeKeys(await session.openRPCStream(procedure));
+
+  /// Opens the persistent terminals' stream, makes [request] and returns the desktop's answer.
+  ///
+  /// The request goes with the call, encrypted with the session's keys, which takes one round
+  /// trip. A desktop that doesn't read it there, such as an older one, returns no salt: it is then
+  /// made on the stream, after exchanging keys.
+  static Future<(ShellWire, Map<String, dynamic>)> request(
+    Session session,
+    String procedure,
+    Map<String, dynamic> request,
+  ) async {
+    final plaintext = utf8.encode(jsonEncode(request));
+    final encryption = SessionEncryption.deskconnd(session);
+    final keys = await encryption.keysForPath();
+    final encrypted = keys.encrypt(plaintext);
+    final (salt, stream) = await session.callForStream(procedure, encrypted);
+    final ShellWire wire;
+    if (salt == null) {
+      // It read them before, so it has lost the keys, as when it restarts: the next request gets new ones.
+      if (_readsRequests[session] ?? false) encryption.invalidate(keys);
+      wire = await _exchangeKeys(stream);
+    } else {
+      _readsRequests[session] = true;
+      wire = ShellWire._(stream, await keys.forTerminalStream(coerceBytes(salt), encrypted));
+    }
+    try {
+      if (salt == null) await wire.write(shellKindControl, plaintext);
+      return (wire, await wire.readControl());
+    } catch (_) {
+      await wire.close();
+      rethrow;
+    }
+  }
+
+  static Future<ShellWire> _exchangeKeys(RPCByteStream stream) async {
     final wire = ShellWire._(stream, await Encryption.create());
     try {
       await stream.writeAll(_frame(utf8.encode(jsonEncode({'public_key': base64Encode(wire._enc.clientPublicKey)}))));

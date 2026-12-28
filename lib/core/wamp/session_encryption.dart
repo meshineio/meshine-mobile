@@ -49,7 +49,26 @@ class SessionEncryption {
   Future<Encryption>? _keys;
   Encryption? _current;
 
+  /// How many exchanges were started: only the last one's outcome is kept.
+  int _exchanges = 0;
+
+  /// The path calls took when [_keys] were asked for.
+  Future<ConnectionPath>? _path;
+
   Future<Encryption> keys() => _keys ??= _exchange();
+
+  /// The keys, exchanged again if calls took another path then: the desktop keeps them per path.
+  /// An exchange still going on another path isn't waited for, as that path may have dropped.
+  Future<Encryption> keysForPath() async {
+    final exchange = keys()..ignore();
+    final exchangedOn = _path;
+    if (await session.path() == await exchangedOn) return exchange;
+    if (identical(_keys, exchange)) {
+      _current = null;
+      _keys = null;
+    }
+    return keys();
+  }
 
   void invalidate(Encryption stale) {
     if (!identical(_current, stale)) return;
@@ -58,7 +77,9 @@ class SessionEncryption {
   }
 
   Future<Encryption> _exchange() async {
+    final exchange = ++_exchanges;
     try {
+      _path = session.path()..ignore();
       final encryption = await Encryption.create();
       final res = await session
           .call(keyExchangeProcedure, args: [encryption.clientPublicKey])
@@ -69,9 +90,10 @@ class SessionEncryption {
           ? Uint8List.fromList([...utf8.encode('KEY:'), ...serverKey])
           : serverKey;
       await encryption.acceptServerKey(keyPayload);
-      return _current = encryption;
+      if (exchange == _exchanges) _current = encryption;
+      return encryption;
     } catch (_) {
-      _keys = null;
+      if (exchange == _exchanges) _keys = null;
       rethrow;
     }
   }

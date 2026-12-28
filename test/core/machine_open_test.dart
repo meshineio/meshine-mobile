@@ -8,8 +8,10 @@ import 'package:deskconn_mobile_app/core/auth/standalone_login.dart';
 import 'package:deskconn_mobile_app/core/constants.dart';
 import 'package:deskconn_mobile_app/core/terminal/terminal_launcher.dart';
 import 'package:deskconn_mobile_app/core/terminal/terminal_session_store.dart';
+import 'package:deskconn_mobile_app/core/terminal/terminal_stream.dart';
 import 'package:deskconn_mobile_app/core/wamp/core_client.dart' hide Invocation;
 import 'package:deskconn_mobile_app/core/wamp/desktop_connection_manager.dart';
+import 'package:deskconn_mobile_app/core/wamp/session_encryption.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -56,7 +58,9 @@ void main() {
     });
 
     test('fails the connection when the agent is offline', () async {
-      login.onPing = () => throw ApplicationError('wamp.error.no_such_procedure');
+      login
+        ..agentOnline = false
+        ..onPing = () => throw ApplicationError('wamp.error.no_such_procedure');
       await expectLater(open('test.open.offline'), throwsA(isA<ApplicationError>()));
       expect(manager.peek('test.open.offline'), isNull);
     });
@@ -81,6 +85,67 @@ void main() {
     final watch = Stopwatch()..start();
     await open(realm);
     expect(watch.elapsed, lessThan(const Duration(seconds: 1)));
+  });
+
+  group('a terminal request', () {
+    Future<List<String>> list(_Session session) async => [
+      for (final running in await listTerminalSessions(session)) running.id,
+    ];
+
+    test('goes with the call', () async {
+      final session = _Session(login);
+      expect(await list(session), ['s1']);
+      expect(session.stream!.written, 0);
+    });
+
+    test('is made on the stream when the desktop does not read it with the call', () async {
+      final session = _Session(login)..takesRequests = false;
+      expect(await list(session), ['s1']);
+      expect(session.stream!.written, 2, reason: 'the key exchange and the request');
+      expect(session.lists, 1, reason: 'on the same stream');
+      await list(session);
+      expect(session.exchanges, 1, reason: 'new keys would not help');
+    });
+
+    test('goes with the call after the path changes', () async {
+      final session = _Session(login);
+      await list(session);
+      session.currentPath = ConnectionPath.direct;
+      await list(session);
+      expect(session.stream!.written, 0);
+      expect(session.exchanges, 2);
+    });
+
+    test('does not wait for a key exchange on a path no longer used', () async {
+      final session = _Session(login)..currentPath = ConnectionPath.direct;
+      final stalled = session.stalled[ConnectionPath.direct] = Completer<void>();
+      final keys = SessionEncryption.deskconnd(session);
+      final other = expectLater(keys.keys(), throwsStateError);
+      await pumpEventQueue();
+      expect(session.exchanges, 1);
+
+      session.currentPath = ConnectionPath.routed;
+      expect(await list(session).timeout(const Duration(seconds: 2)), ['s1']);
+      expect(session.stream!.written, 0);
+
+      stalled.completeError(StateError('the path dropped'));
+      await other;
+      await list(session);
+      expect(session.exchanges, 2, reason: 'the late failure leaves the new keys alone');
+      keys.invalidate(await keys.keys());
+      await list(session);
+      expect(session.exchanges, 3, reason: 'the new keys can still be replaced');
+    });
+
+    test('goes with the call again once the desktop has lost the keys', () async {
+      final session = _Session(login);
+      await list(session);
+      session._keys.clear();
+      expect(await list(session), ['s1']);
+      expect(session.stream!.written, 2);
+      await list(session);
+      expect(session.stream!.written, 0);
+    });
   });
 
   group('the terminal sessions', () {
@@ -148,6 +213,7 @@ class _Login implements StandaloneLogin {
   final sessions = <_Session>[];
   FutureOr<void> Function() onPing = () {};
   Future<void> closing = Future.value();
+  bool agentOnline = true;
 
   @override
   Future<Session> connect(String realm, {bool direct = false}) async {
@@ -170,6 +236,16 @@ class _Session implements Session {
   int lists = 0;
   int failLists = 0;
   List<String> running = ['s1'];
+
+  /// Whether the desktop reads a request sent with the call, unlike an older one.
+  bool takesRequests = true;
+  ConnectionPath currentPath = ConnectionPath.routed;
+  int exchanges = 0;
+
+  /// Key exchanges on these paths wait.
+  final Map<ConnectionPath, Completer<void>> stalled = {};
+  final Map<ConnectionPath, _DesktopKeys> _keys = {};
+  _ListStream? stream;
   Future<void> listing = Future.value();
 
   @override
@@ -185,24 +261,33 @@ class _Session implements Session {
     Map<String, dynamic>? kwargs,
     Map<String, dynamic>? options,
   }) async {
+    if (uri == DeskconnProcedures.deskconndKeyExchange && _login.agentOnline) {
+      exchanges++;
+      await stalled[currentPath]?.future;
+      final keys = _keys[currentPath] = await _DesktopKeys.accept(args!.single as List<int>);
+      return _Result([Uint8List.fromList(keys.publicKey)]);
+    }
     if (uri != DeskconnProcedures.deskconndPing) throw ApplicationError('wamp.error.no_such_procedure');
     pings++;
     await _login.onPing();
-    return _NoResult();
+    return _Result(const []);
   }
 
   @override
-  Future<RPCByteStream> openRPCStream(String procedure, {bool input = false}) async {
+  Future<(dynamic, RPCByteStream)> callForStream(String procedure, Uint8List arg) async {
     lists++;
     if (failLists > 0) {
       failLists--;
       throw StateError('the connection dropped');
     }
-    return _ListStream(running, listing);
+    final keys = _keys[currentPath];
+    if (!takesRequests || keys == null) return (null, stream = _ListStream(running, listing));
+    final salt = Uint8List.fromList(List.generate(32, (i) => i + lists));
+    return (salt, stream = _ListStream(running, listing, keys: await keys.forStream(salt, arg)));
   }
 
   @override
-  Future<ConnectionPath> path() async => ConnectionPath.routed;
+  Future<ConnectionPath> path() async => currentPath;
 
   @override
   Future<String?> directError() async => null;
@@ -217,14 +302,22 @@ class _Session implements Session {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-class _NoResult implements Result {
+class _Result implements Result {
+  _Result(this.args);
+
+  @override
+  final List<dynamic> args;
+
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 /// The desktop's side of a terminal list request.
 class _ListStream implements RPCByteStream {
-  _ListStream(this._running, this._listing);
+  /// With [keys], the request came with the call, so the stream starts with the answer.
+  _ListStream(this._running, this._listing, {_DesktopKeys? keys}) : _keys = keys {
+    if (keys != null) unawaited(_answer(keys));
+  }
 
   final List<String> _running;
   final Future<void> _listing;
@@ -234,8 +327,12 @@ class _ListStream implements RPCByteStream {
   final _unread = <int>[];
   _DesktopKeys? _keys;
 
+  /// The frames the app sent.
+  int written = 0;
+
   @override
   Future<void> writeAll(Uint8List bytes) async {
+    written++;
     _input.addAll(bytes);
     final payload = _input.sublist(4);
     _input.clear();
@@ -246,6 +343,10 @@ class _ListStream implements RPCByteStream {
       _reply(utf8.encode(jsonEncode({'public_key': base64Encode(accepted.publicKey)})));
       return;
     }
+    await _answer(keys);
+  }
+
+  Future<void> _answer(_DesktopKeys keys) async {
     await _listing;
     final reply = {
       'sessions': [
@@ -280,6 +381,8 @@ class _ListStream implements RPCByteStream {
 class _DesktopKeys {
   _DesktopKeys(this.publicKey, this._sendKey);
 
+  static final _hkdf = Hkdf(hmac: Hmac.sha256(), outputLength: 32);
+
   final List<int> publicKey;
   final SecretKeyData _sendKey;
   final DartChacha20 _cipher = Chacha20.poly1305Aead().toSync();
@@ -290,9 +393,15 @@ class _DesktopKeys {
       keyPair: pair,
       remotePublicKey: SimplePublicKey(clientKey, type: KeyPairType.x25519),
     );
-    final hkdf = Hkdf(hmac: Hmac.sha256(), outputLength: 32);
-    final sendKey = await hkdf.deriveKey(secretKey: shared, info: utf8.encode('backendToFrontend'));
+    final sendKey = await _hkdf.deriveKey(secretKey: shared, info: utf8.encode('backendToFrontend'));
     return _DesktopKeys((await pair.extractPublicKey()).bytes, sendKey);
+  }
+
+  /// The keys of a stream whose request came with the call.
+  Future<_DesktopKeys> forStream(List<int> salt, List<int> request) async {
+    final hash = await Sha256().hash([...salt, ...request]);
+    final info = [...utf8.encode('deskconn-terminal-stream'), ...hash.bytes];
+    return _DesktopKeys(publicKey, await _hkdf.deriveKey(secretKey: _sendKey, info: info));
   }
 
   List<int> encrypt(List<int> plaintext) {
