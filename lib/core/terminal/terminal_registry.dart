@@ -136,6 +136,8 @@ class TerminalRegistry {
 
   TerminalGroup groupFor(String realm) => _groups.putIfAbsent(realm, () => TerminalGroup(realm));
 
+  bool hasTabs(String realm) => _groups[realm]?.isEmpty == false;
+
   TerminalGroup? getActive(String realm) {
     final group = _groups[realm];
     if (group == null) return null;

@@ -38,6 +38,7 @@ import 'package:flutter/rendering.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:deskconn_mobile_app/core/terminal/terminal_launcher.dart';
 import 'package:deskconn_mobile_app/core/terminal/terminal_screen.dart';
 
 import 'package:deskconn_mobile_app/core/terminal/terminal_background_service.dart';
@@ -540,6 +541,17 @@ class _DesktopDetailsScreenState extends State<DesktopDetailsScreen>
     }
   }
 
+  void _refreshDesktop(Session session) {
+    unawaited(_refreshWallpaper(session));
+    unawaited(_refreshManifestApps(session));
+    // So that the terminal, opened next, needn't wait for it.
+    prefetchSessions(
+      realm: _realm!,
+      desktopName: widget.desktop['name']?.toString() ?? 'Desktop',
+      webRtcEnabled: defaultWebRtcEnabled,
+    );
+  }
+
   /// Follows the desktop's manifest apps live while [session] is connected, so enabling or
   /// disabling one shows or hides its tile right away.
   Future<void> _refreshManifestApps(Session session) async {
@@ -982,8 +994,7 @@ class _DesktopDetailsScreenState extends State<DesktopDetailsScreen>
       if (mounted) {
         setState(() => _connectionStatus = cached.isP2P ? DesktopConnectionStatus.p2p : DesktopConnectionStatus.routed);
       }
-      unawaited(_refreshWallpaper(cached.session));
-      unawaited(_refreshManifestApps(cached.session));
+      _refreshDesktop(cached.session);
       return;
     }
 
@@ -1009,8 +1020,7 @@ class _DesktopDetailsScreenState extends State<DesktopDetailsScreen>
       }
       final session = DesktopConnectionManager().get(realm)?.session;
       if (session != null) {
-        unawaited(_refreshWallpaper(session));
-        unawaited(_refreshManifestApps(session));
+        _refreshDesktop(session);
       }
       return;
     }
@@ -1053,8 +1063,7 @@ class _DesktopDetailsScreenState extends State<DesktopDetailsScreen>
       if (status == null) return;
       final session = DesktopConnectionManager().get(realm)?.session;
       if (session != null) {
-        unawaited(_refreshWallpaper(session));
-        unawaited(_refreshManifestApps(session));
+        _refreshDesktop(session);
       }
     } finally {
       _manualRetryInFlight = false;
@@ -1074,8 +1083,7 @@ class _DesktopDetailsScreenState extends State<DesktopDetailsScreen>
         setState(() => _connectionStatus = status);
         final session = DesktopConnectionManager().get(realm)?.session;
         if (session != null) {
-          unawaited(_refreshWallpaper(session));
-          unawaited(_refreshManifestApps(session));
+          _refreshDesktop(session);
         }
         return;
       }
