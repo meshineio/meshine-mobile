@@ -312,7 +312,7 @@ class _MachineGridState extends State<MachineGrid> {
   @override
   Widget build(BuildContext context) {
     final session = context.watch<SessionProvider>();
-    final gridDelegate = isDesktopLayout(context)
+    final gridDelegate = breakpointOf(context) == DeskconnBreakpoint.expanded
         ? const SliverGridDelegateWithMaxCrossAxisExtent(
             maxCrossAxisExtent: DeskconnUI.gridMaxExtent,
             crossAxisSpacing: 20,

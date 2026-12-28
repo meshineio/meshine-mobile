@@ -15,7 +15,6 @@ import 'package:path_provider/path_provider.dart';
 import 'package:deskconn_mobile_app/theme/system_ui.dart';
 import 'package:deskconn_mobile_app/core/errors/deskconn_error_mapper.dart';
 import 'package:deskconn_mobile_app/core/network/connectivity_service.dart';
-import 'package:deskconn_mobile_app/core/responsive.dart';
 import 'package:deskconn_mobile_app/core/wamp/desktop_connection_manager.dart';
 import 'package:deskconn_mobile_app/core/wamp/file_stream_server.dart';
 import 'package:deskconn_mobile_app/core/file_explorer/file_explorer_controller.dart';
@@ -555,7 +554,6 @@ class _FileExplorerScreenState extends State<FileExplorerScreen> {
         _currentBrowse!.path == _currentBrowse!.homePath ||
         _currentBrowse!.path == '/' ||
         _currentBrowse!.path.isEmpty;
-    final showSidebar = isDesktopLayout(context);
     final wantsToLeave = !_selectionMode && !_isSearching && (_currentCategory != null || isAtRoot);
 
     return PopScope(
@@ -574,7 +572,6 @@ class _FileExplorerScreenState extends State<FileExplorerScreen> {
       },
       child: Scaffold(
         appBar: _selectionMode ? _buildSelectionAppBar() : (_isSearching ? _buildSearchAppBar() : _buildNormalAppBar()),
-        drawer: showSidebar ? _buildDrawer() : null,
         body: Column(
           children: [
             if (!_isSearching && _currentBrowse != null && _currentCategory == null)
@@ -617,8 +614,6 @@ class _FileExplorerScreenState extends State<FileExplorerScreen> {
       _menuItem('refresh', Icons.refresh, 'Refresh'),
     ];
 
-    final showSidebar = isDesktopLayout(context);
-
     return AppBar(
       leading: const BackButton(),
       title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
@@ -629,14 +624,6 @@ class _FileExplorerScreenState extends State<FileExplorerScreen> {
           tooltip: 'Search',
           onPressed: () => setState(() => _isSearching = true),
         ),
-        if (showSidebar)
-          Builder(
-            builder: (context) => IconButton(
-              icon: const Icon(Icons.category_outlined),
-              tooltip: 'Categories',
-              onPressed: () => Scaffold.of(context).openDrawer(),
-            ),
-          ),
         PopupMenuButton<String>(
           tooltip: 'More',
           itemBuilder: (_) => secondaryActions,
@@ -788,101 +775,6 @@ class _FileExplorerScreenState extends State<FileExplorerScreen> {
             }),
           ),
       ],
-    );
-  }
-
-  Widget _buildDrawer() {
-    final palette = DeskconnPalette.of(context);
-    return Drawer(
-      child: SafeArea(
-        child: Column(
-          children: [
-            DrawerHeader(
-              decoration: BoxDecoration(color: palette.drawerHeader),
-              child: Center(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(Icons.folder_shared, size: 48, color: palette.onDrawerHeader),
-                    SizedBox(height: 12),
-                    Text(
-                      'Files',
-                      style: TextStyle(color: palette.onDrawerHeader, fontSize: 18, fontWeight: FontWeight.bold),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            ListTile(
-              leading: const Icon(Icons.folder_outlined),
-              title: const Text('All Files'),
-              selected: _currentCategory == null,
-              selectedColor: palette.googleBlue,
-              selectedTileColor: palette.googleBlue.withValues(alpha: 0.12),
-              onTap: () {
-                Navigator.pop(context);
-                _loadPath('');
-              },
-            ),
-            const Divider(),
-            ListTile(
-              leading: const Icon(Icons.image_outlined),
-              title: const Text('Photos'),
-              selected: _currentCategory == 'images',
-              selectedColor: palette.googleBlue,
-              selectedTileColor: palette.googleBlue.withValues(alpha: 0.12),
-              onTap: () {
-                Navigator.pop(context);
-                _loadPath('', category: 'images');
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.video_library_outlined),
-              title: const Text('Videos'),
-              selected: _currentCategory == 'videos',
-              selectedColor: palette.googleBlue,
-              selectedTileColor: palette.googleBlue.withValues(alpha: 0.12),
-              onTap: () {
-                Navigator.pop(context);
-                _loadPath('', category: 'videos');
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.description_outlined),
-              title: const Text('Documents'),
-              selected: _currentCategory == 'documents',
-              selectedColor: palette.googleBlue,
-              selectedTileColor: palette.googleBlue.withValues(alpha: 0.12),
-              onTap: () {
-                Navigator.pop(context);
-                _loadPath('', category: 'documents');
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.picture_as_pdf_outlined),
-              title: const Text('PDFs'),
-              selected: _currentCategory == 'pdfs',
-              selectedColor: palette.googleBlue,
-              selectedTileColor: palette.googleBlue.withValues(alpha: 0.12),
-              onTap: () {
-                Navigator.pop(context);
-                _loadPath('', category: 'pdfs');
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.text_snippet_outlined),
-              title: const Text('Texts'),
-              selected: _currentCategory == 'texts',
-              selectedColor: palette.googleBlue,
-              selectedTileColor: palette.googleBlue.withValues(alpha: 0.12),
-              onTap: () {
-                Navigator.pop(context);
-                _loadPath('', category: 'texts');
-              },
-            ),
-          ],
-        ),
-      ),
     );
   }
 

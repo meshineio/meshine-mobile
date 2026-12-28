@@ -1,6 +1,5 @@
 import 'dart:ui' as ui;
 
-import 'package:deskconn_mobile_app/core/responsive.dart';
 import 'package:deskconn_mobile_app/providers/session_provider.dart';
 import 'package:deskconn_mobile_app/screens/access_management_screen.dart';
 import 'package:deskconn_mobile_app/screens/settings_screen.dart';
@@ -21,10 +20,6 @@ Future<void> switchMachine(
   required void Function(BuildContext routeContext) onSettings,
 }) {
   final navigator = Navigator.of(context, rootNavigator: true);
-  if (isDesktopLayout(context)) {
-    return navigator.push<void>(MaterialPageRoute(builder: (_) => MachinesScreen(currentRealm: currentRealm)));
-  }
-
   return navigator.push<void>(
     PageRouteBuilder<void>(
       opaque: false,
@@ -127,8 +122,6 @@ class MachinesScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-
     final screen = Scaffold(
       backgroundColor: overlay ? Colors.transparent : null,
       appBar: AppBar(
@@ -145,19 +138,6 @@ class MachinesScreen extends StatelessWidget {
               icon: const Icon(Icons.settings_outlined),
               onPressed: () =>
                   Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AccessManagementScreen())),
-            ),
-          if (isDesktopLayout(context) && !home)
-            Padding(
-              padding: const EdgeInsets.only(right: 12),
-              child: IconButton(
-                onPressed: () => Navigator.of(context).maybePop(),
-                tooltip: 'Close',
-                icon: const Icon(Icons.close),
-                style: IconButton.styleFrom(
-                  backgroundColor: colorScheme.surfaceContainerHighest,
-                  foregroundColor: colorScheme.onSurface,
-                ),
-              ),
             ),
         ],
       ),

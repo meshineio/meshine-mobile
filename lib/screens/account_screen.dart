@@ -9,7 +9,6 @@ import 'package:deskconn_mobile_app/theme/colors.dart';
 import 'package:deskconn_mobile_app/theme/spacing.dart';
 import 'package:deskconn_mobile_app/theme/type_scale.dart';
 import 'package:deskconn_mobile_app/widgets/app_card.dart';
-import 'package:deskconn_mobile_app/widgets/app_shell.dart';
 import 'package:deskconn_mobile_app/widgets/app_snack_bar.dart';
 import 'package:deskconn_mobile_app/widgets/profile_header.dart';
 import 'package:deskconn_mobile_app/widgets/section_header.dart';
@@ -82,9 +81,8 @@ class _AccountScreenState extends State<AccountScreen> {
     final standalone = session.standalone;
 
     if (standalone != null) {
-      return AppShell(
-        title: 'Account',
-        currentSection: AppShellSection.account,
+      return Scaffold(
+        appBar: AppBar(title: const Text('Account')),
         body: _AccountList(
           children: [
             ProfileHeader(name: standalone.authId, subtitle: standalone.address),
@@ -114,9 +112,8 @@ class _AccountScreenState extends State<AccountScreen> {
 
     final scheme = Theme.of(context).colorScheme;
 
-    return AppShell(
-      title: 'Account',
-      currentSection: AppShellSection.account,
+    return Scaffold(
+      appBar: AppBar(title: const Text('Account')),
       body: _AccountList(
         children: [
           const SectionHeader(title: 'ACCOUNT'),

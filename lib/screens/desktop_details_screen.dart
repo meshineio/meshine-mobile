@@ -7,24 +7,20 @@ import 'package:deskconn_mobile_app/core/wamp/core_client.dart';
 import 'package:deskconn_mobile_app/core/constants.dart';
 import 'package:deskconn_mobile_app/core/errors/deskconn_error_mapper.dart';
 import 'package:deskconn_mobile_app/core/network/connectivity_service.dart';
-import 'package:deskconn_mobile_app/core/responsive.dart';
 import 'package:deskconn_mobile_app/core/wallpaper/wallpaper_cache.dart';
 import 'package:deskconn_mobile_app/core/wallpaper/wallpaper_gradients.dart';
 import 'package:deskconn_mobile_app/core/wamp/desktop_connection_manager.dart';
 import 'package:deskconn_mobile_app/core/wamp/last_used_realm_store.dart';
 import 'package:deskconn_mobile_app/core/wamp/machine_switcher.dart';
 import 'package:deskconn_mobile_app/core/wamp/session_encryption.dart';
-import 'package:deskconn_mobile_app/core/vpn/vpn_platform.dart';
 import 'package:deskconn_mobile_app/theme/system_ui.dart';
 import 'package:deskconn_mobile_app/providers/session_provider.dart';
 import 'package:deskconn_mobile_app/core/window_manager/desktop_window.dart';
-import 'package:deskconn_mobile_app/screens/account_screen.dart';
 import 'package:deskconn_mobile_app/screens/file_explorer_screen.dart';
 import 'package:deskconn_mobile_app/screens/manifest_app_screen.dart';
 import 'package:deskconn_mobile_app/screens/network_screen.dart';
 import 'package:deskconn_mobile_app/screens/port_forward_screen.dart';
 import 'package:deskconn_mobile_app/screens/text_editor_screen.dart';
-import 'package:deskconn_mobile_app/screens/vpn_screen.dart';
 import 'package:deskconn_mobile_app/screens/resource_monitor_screen.dart';
 import 'package:deskconn_mobile_app/theme/colors.dart';
 import 'package:deskconn_mobile_app/theme/motion.dart';
@@ -33,9 +29,7 @@ import 'package:deskconn_mobile_app/theme/page_transitions.dart';
 import 'package:deskconn_mobile_app/theme/type_scale.dart';
 import 'package:deskconn_mobile_app/core/device/device_identity.dart';
 import 'package:deskconn_mobile_app/screens/settings_screen.dart';
-import 'package:deskconn_mobile_app/widgets/app_dock.dart';
 import 'package:deskconn_mobile_app/widgets/desktop_nav_bar.dart';
-import 'package:deskconn_mobile_app/widgets/floating_window.dart';
 import 'package:deskconn_mobile_app/widgets/recents_view.dart';
 import 'package:app_engine/app_engine.dart';
 import 'package:flutter/material.dart';
@@ -156,8 +150,6 @@ class _MachinePagerState extends State<MachinePager> {
 
   @override
   Widget build(BuildContext context) {
-    if (isDesktopLayout(context)) return DesktopDetailsScreen(desktop: _desktops[_page]);
-
     final current = _current;
     return PopScope(
       canPop: !_showSettings,
@@ -241,7 +233,6 @@ class _DesktopDetailsScreenState extends State<DesktopDetailsScreen>
   DesktopConnectionStatus _connectionStatus = DesktopConnectionStatus.checking;
   Uint8List? _wallpaperBytes;
   final DesktopWindowManager _windowManager = DesktopWindowManager();
-  bool _dockAutoHide = false;
   final Map<String, GlobalKey<NavigatorState>> _appNavigators = {};
   final Map<String, GlobalKey> _appSnapshotKeys = {};
   final Map<String, ui.Image> _appSnapshots = {};
@@ -268,7 +259,6 @@ class _DesktopDetailsScreenState extends State<DesktopDetailsScreen>
     unawaited(_loadCachedWallpaper());
     final realm = _realm;
     if (realm != null) unawaited(WallpaperChoice.load(realm));
-    unawaited(_loadDockAutoHide());
     unawaited(_loadLauncherOrder());
     ConnectivityService().addListener(_handleConnectivityChanged);
     _networkSubscription = ConnectivityService().onNetworkChanged.listen((_) => _handleNetworkChanged());
@@ -342,11 +332,6 @@ class _DesktopDetailsScreenState extends State<DesktopDetailsScreen>
     if (handle == null) return;
     handle.appOpen.value = _activeMobileApp != null;
     handle.status.value = _connectionStatus;
-  }
-
-  Future<void> _loadDockAutoHide() async {
-    final prefs = await SharedPreferences.getInstance();
-    if (mounted) setState(() => _dockAutoHide = prefs.getBool(prefKeyDockAutoHide) ?? false);
   }
 
   Future<void> _loadLauncherOrder() async {
@@ -636,7 +621,6 @@ class _DesktopDetailsScreenState extends State<DesktopDetailsScreen>
           ),
         ],
       ),
-      workspaceSize: MediaQuery.sizeOf(context),
     );
     id = entry.id;
     _appNavigators.putIfAbsent(id, () => navigatorKey);
@@ -866,10 +850,6 @@ class _DesktopDetailsScreenState extends State<DesktopDetailsScreen>
       WidgetsBinding.instance.addPostFrameCallback((_) => _syncHandle());
     }
 
-    if (isDesktopLayout(context)) {
-      return _buildDesktopWorkspace(context, wallpaper: wallpaper, terminalEnabled: terminalEnabled);
-    }
-
     return ListenableBuilder(
       listenable: _windowManager,
       builder: (context, _) {
@@ -972,109 +952,6 @@ class _DesktopDetailsScreenState extends State<DesktopDetailsScreen>
         );
       },
     );
-  }
-
-  Widget _buildDesktopWorkspace(BuildContext context, {required Uint8List? wallpaper, required bool terminalEnabled}) {
-    return Scaffold(
-      body: Stack(
-        fit: StackFit.expand,
-        children: [
-          _wallpaperLayer(wallpaper),
-          SafeArea(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                  child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      final workspaceRect = Rect.fromLTWH(0, 0, constraints.maxWidth, constraints.maxHeight);
-                      return AnimatedBuilder(
-                        animation: _windowManager,
-                        builder: (context, _) {
-                          final open = _windowManager.openWindows;
-                          final topId = open.isEmpty ? null : open.last.id;
-                          return Stack(
-                            children: [
-                              for (final entry in open)
-                                FloatingWindow(
-                                  key: ValueKey(entry.id),
-                                  manager: _windowManager,
-                                  entry: entry,
-                                  focused: entry.id == topId,
-                                  workspaceRect: workspaceRect,
-                                  child: entry.content,
-                                ),
-                            ],
-                          );
-                        },
-                      );
-                    },
-                  ),
-                ),
-                _AutoHideDock(
-                  enabled: _dockAutoHide,
-                  child: AppDock(
-                    manager: _windowManager,
-                    realm: _realm ?? '',
-                    machineName: widget.desktop['name']?.toString() ?? 'Desktop',
-                    appsEnabled: terminalEnabled,
-                    connectionStatusLabel: _connectionStatusLabel,
-                    connectionStatusColor: _connectionStatusColor(context),
-                    onMachineTap: _openMachines,
-                    onProfileTap: () =>
-                        Navigator.push(context, MaterialPageRoute(builder: (_) => const AccountScreen())),
-                    onOpen: (kind, {category}) {
-                      switch (kind) {
-                        case DesktopAppKind.terminal:
-                          _openTerminal(context);
-                          break;
-                        case DesktopAppKind.fileExplorer:
-                          _openFileExplorer(context, category: category);
-                          break;
-                        case DesktopAppKind.textEditor:
-                          _openTextEditor(context);
-                          break;
-                        case DesktopAppKind.resourceMonitor:
-                          _openResourceMonitor(context);
-                          break;
-                        case DesktopAppKind.portForward:
-                          _openPortForward(context);
-                          break;
-                        case DesktopAppKind.vpn:
-                          if (vpnEnabled) _openVpn(context);
-                          break;
-                        case DesktopAppKind.network:
-                          _openNetwork(context);
-                          break;
-                        case DesktopAppKind.manifest:
-                          break;
-                      }
-                    },
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  String get _connectionStatusLabel => switch (_connectionStatus) {
-    DesktopConnectionStatus.checking => 'Connecting…',
-    DesktopConnectionStatus.p2p => 'Direct',
-    DesktopConnectionStatus.routed => 'Routed',
-    DesktopConnectionStatus.offline => 'Offline',
-  };
-
-  Color _connectionStatusColor(BuildContext context) {
-    final palette = DeskconnPalette.of(context);
-    return switch (_connectionStatus) {
-      DesktopConnectionStatus.checking => palette.subtle,
-      DesktopConnectionStatus.p2p => palette.statusOnline,
-      DesktopConnectionStatus.routed => palette.statusRouted,
-      DesktopConnectionStatus.offline => palette.statusOffline,
-    };
   }
 
   Future<void> _probeDesktopConnection() async {
@@ -1291,21 +1168,6 @@ class _DesktopDetailsScreenState extends State<DesktopDetailsScreen>
       final config = _terminalConfig(realm: realm, authId: authId, privateKey: privateKey);
       final iconColor = DeskconnPalette.of(context).osMint;
 
-      if (isDesktopLayout(context)) {
-        _windowManager.open(
-          DesktopAppKind.manifest,
-          category: app.id,
-          title: app.name,
-          icon: Icons.widgets_outlined,
-          iconColor: iconColor,
-          content: ManifestAppView(config: config, appId: app.id, capabilities: _capabilities),
-          workspaceSize: MediaQuery.sizeOf(context),
-          width: 480,
-          height: 420,
-        );
-        return;
-      }
-
       _openMobileApp(
         DesktopAppKind.manifest,
         category: app.id,
@@ -1341,21 +1203,6 @@ class _DesktopDetailsScreenState extends State<DesktopDetailsScreen>
 
       final config = _terminalConfig(realm: realm, authId: authId, privateKey: privateKey);
 
-      if (isDesktopLayout(context)) {
-        final palette = DeskconnPalette.of(context);
-        _windowManager.open(
-          DesktopAppKind.resourceMonitor,
-          title: 'Resource Monitor',
-          icon: Icons.speed_outlined,
-          iconColor: palette.osUbuntu,
-          content: ResourceMonitorView(config: config),
-          workspaceSize: MediaQuery.sizeOf(context),
-          width: 700,
-          height: 560,
-        );
-        return;
-      }
-
       _openMobileApp(
         DesktopAppKind.resourceMonitor,
         title: 'Resource Monitor',
@@ -1388,21 +1235,6 @@ class _DesktopDetailsScreenState extends State<DesktopDetailsScreen>
 
       final config = _terminalConfig(realm: realm, authId: authId, privateKey: privateKey);
 
-      if (isDesktopLayout(context)) {
-        final palette = DeskconnPalette.of(context);
-        _windowManager.open(
-          DesktopAppKind.portForward,
-          title: 'Ports',
-          icon: Icons.swap_horiz,
-          iconColor: palette.osXubuntu,
-          content: PortForwardView(config: config),
-          workspaceSize: MediaQuery.sizeOf(context),
-          width: 560,
-          height: 460,
-        );
-        return;
-      }
-
       _openMobileApp(
         DesktopAppKind.portForward,
         title: 'Ports',
@@ -1413,36 +1245,6 @@ class _DesktopDetailsScreenState extends State<DesktopDetailsScreen>
     } catch (e) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Failed to open Port Forwarding: $e")));
-      }
-    }
-  }
-
-  Future<void> _openVpn(BuildContext context) async {
-    final realm = _realm;
-    if (realm == null ||
-        (_connectionStatus != DesktopConnectionStatus.routed && _connectionStatus != DesktopConnectionStatus.p2p)) {
-      return;
-    }
-
-    try {
-      final authId = await DeviceIdentity.desktopAuthId();
-      final privateKey = await DeviceIdentity.desktopPrivateKey();
-      if (authId == null || privateKey == null) {
-        throw Exception("Missing credentials.");
-      }
-      if (!context.mounted) return;
-
-      final config = _terminalConfig(realm: realm, authId: authId, privateKey: privateKey);
-      _openMobileApp(
-        DesktopAppKind.vpn,
-        title: 'VPN',
-        icon: Icons.vpn_lock_outlined,
-        iconColor: DeskconnPalette.of(context).osMint,
-        builder: (_, _) => VpnScreen(config: config),
-      );
-    } catch (e) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Failed to open VPN: $e")));
       }
     }
   }
@@ -1503,28 +1305,6 @@ class _DesktopDetailsScreenState extends State<DesktopDetailsScreen>
         _ => ('Files', Icons.folder_open, palette.osKubuntu),
       };
 
-      if (isDesktopLayout(context)) {
-        late final VoidCallback closeFilesWindow;
-        final entry = _windowManager.open(
-          DesktopAppKind.fileExplorer,
-          category: category,
-          title: title,
-          icon: icon,
-          iconColor: iconColor,
-          content: FileExplorerScreen(
-            config: config,
-            category: category,
-            embedded: true,
-            onRequestClose: () => closeFilesWindow(),
-          ),
-          workspaceSize: MediaQuery.sizeOf(context),
-          width: 900,
-          height: 600,
-        );
-        closeFilesWindow = () => _windowManager.close(entry.id);
-        return;
-      }
-
       _openMobileApp(
         DesktopAppKind.fileExplorer,
         category: category,
@@ -1560,22 +1340,6 @@ class _DesktopDetailsScreenState extends State<DesktopDetailsScreen>
       final config = _terminalConfig(realm: realm, authId: authId, privateKey: privateKey);
       final iconColor = DeskconnPalette.of(context).osWindows;
 
-      if (isDesktopLayout(context)) {
-        late final VoidCallback closeEditorWindow;
-        final entry = _windowManager.open(
-          DesktopAppKind.textEditor,
-          title: 'Text Editor',
-          icon: Icons.edit_note,
-          iconColor: iconColor,
-          content: TextEditorScreen(config: config, onRequestClose: () => closeEditorWindow()),
-          workspaceSize: MediaQuery.sizeOf(context),
-          width: 860,
-          height: 600,
-        );
-        closeEditorWindow = () => _windowManager.close(entry.id);
-        return;
-      }
-
       _openMobileApp(
         DesktopAppKind.textEditor,
         title: 'Text Editor',
@@ -1608,29 +1372,6 @@ class _DesktopDetailsScreenState extends State<DesktopDetailsScreen>
       if (!context.mounted) return;
 
       setState(() => _openingTerminal = false);
-
-      if (isDesktopLayout(context)) {
-        _appendTerminalLog("Opening terminal window");
-        late final VoidCallback closeTerminalWindow;
-        final entry = _windowManager.open(
-          DesktopAppKind.terminal,
-          title: 'Terminal',
-          icon: Icons.terminal,
-          iconColor: DeskconnPalette.of(context).osDebian,
-          content: TerminalTabsView(
-            realm: realm,
-            desktopName: desktopName,
-            webRtcEnabled: webRtcEnabled,
-            embedded: true,
-            onRequestClose: () => closeTerminalWindow(),
-          ),
-          workspaceSize: MediaQuery.sizeOf(context),
-          width: 800,
-          height: 520,
-        );
-        closeTerminalWindow = () => _windowManager.close(entry.id);
-        return;
-      }
 
       _appendTerminalLog("Opening terminal app");
 
@@ -1944,36 +1685,6 @@ class _WallpaperSwatch extends StatelessWidget {
           const SizedBox(height: 6),
           Text(label, style: Theme.of(context).textTheme.labelSmall, maxLines: 1, overflow: TextOverflow.ellipsis),
         ],
-      ),
-    );
-  }
-}
-
-class _AutoHideDock extends StatefulWidget {
-  final bool enabled;
-  final Widget child;
-
-  const _AutoHideDock({required this.enabled, required this.child});
-
-  @override
-  State<_AutoHideDock> createState() => _AutoHideDockState();
-}
-
-class _AutoHideDockState extends State<_AutoHideDock> {
-  bool _visible = true;
-
-  @override
-  Widget build(BuildContext context) {
-    if (!widget.enabled) return widget.child;
-
-    return MouseRegion(
-      onEnter: (_) => setState(() => _visible = true),
-      onExit: (_) => setState(() => _visible = false),
-      child: AnimatedSlide(
-        duration: DeskconnMotion.normal,
-        curve: Curves.easeOut,
-        offset: _visible ? Offset.zero : const Offset(0, 1),
-        child: AnimatedOpacity(duration: DeskconnMotion.normal, opacity: _visible ? 1 : 0, child: widget.child),
       ),
     );
   }

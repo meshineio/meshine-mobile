@@ -439,79 +439,86 @@ class _TerminalTabBar extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Flexible(
-            child: InkWell(
-              onTap: () => _showSwitcher(context),
-              borderRadius: BorderRadius.circular(10),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(10, 6, 4, 6),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 30,
-                      height: 30,
-                      decoration: BoxDecoration(
-                        color: kTerminalAccent.withValues(alpha: 0.14),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: const Icon(Icons.terminal_rounded, size: 17, color: kTerminalAccent),
-                    ),
-                    const SizedBox(width: 10),
-                    Flexible(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.start,
+          // The title, Close and New tab share the space left of Sessions and Tabs, which stay at
+          // the right edge however wide the screen is.
+          Expanded(
+            child: Row(
+              children: [
+                Flexible(
+                  child: InkWell(
+                    onTap: () => _showSwitcher(context),
+                    borderRadius: BorderRadius.circular(10),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(10, 6, 4, 6),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text(
-                            activeTab.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: DeskconnTerminal.text,
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
+                          Container(
+                            width: 30,
+                            height: 30,
+                            decoration: BoxDecoration(
+                              color: kTerminalAccent.withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(8),
                             ),
+                            child: const Icon(Icons.terminal_rounded, size: 17, color: kTerminalAccent),
                           ),
-                          const SizedBox(height: 1),
-                          Text(
-                            activeTab.controller.config.desktopName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(color: DeskconnTerminal.muted, fontSize: 11.5),
+                          const SizedBox(width: 10),
+                          Flexible(
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  activeTab.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: DeskconnTerminal.text,
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                const SizedBox(height: 1),
+                                Text(
+                                  activeTab.controller.config.desktopName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(color: DeskconnTerminal.muted, fontSize: 11.5),
+                                ),
+                              ],
+                            ),
                           ),
                         ],
                       ),
                     ),
-                  ],
+                  ),
                 ),
-              ),
+                IconButton(
+                  onPressed: () {
+                    onBeforeSwitch();
+                    onClose(activeTab.id);
+                  },
+                  tooltip: 'Close tab',
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(Icons.close_rounded, size: 18, color: DeskconnTerminal.muted),
+                ),
+                addingTab
+                    ? const SizedBox(
+                        width: 48,
+                        height: 48,
+                        child: Padding(
+                          padding: EdgeInsets.all(15),
+                          child: CircularProgressIndicator(strokeWidth: 2, color: kTerminalAccent),
+                        ),
+                      )
+                    : IconButton(
+                        onPressed: onAdd,
+                        tooltip: 'New tab',
+                        icon: const Icon(Icons.add_rounded, size: 24, color: DeskconnTerminal.text),
+                      ),
+              ],
             ),
           ),
-          IconButton(
-            onPressed: () {
-              onBeforeSwitch();
-              onClose(activeTab.id);
-            },
-            tooltip: 'Close tab',
-            visualDensity: VisualDensity.compact,
-            icon: const Icon(Icons.close_rounded, size: 18, color: DeskconnTerminal.muted),
-          ),
-          addingTab
-              ? const SizedBox(
-                  width: 48,
-                  height: 48,
-                  child: Padding(
-                    padding: EdgeInsets.all(15),
-                    child: CircularProgressIndicator(strokeWidth: 2, color: kTerminalAccent),
-                  ),
-                )
-              : IconButton(
-                  onPressed: onAdd,
-                  tooltip: 'New tab',
-                  icon: const Icon(Icons.add_rounded, size: 24, color: DeskconnTerminal.text),
-                ),
-          const Spacer(),
           IconButton(
             onPressed: () {
               onBeforeSwitch();
