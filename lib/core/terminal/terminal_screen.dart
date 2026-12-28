@@ -1036,7 +1036,6 @@ class _TerminalPaneState extends State<TerminalPane> with WidgetsBindingObserver
   TextSelectionControls get _handleControls {
     switch (defaultTargetPlatform) {
       case TargetPlatform.iOS:
-      case TargetPlatform.macOS:
         return cupertinoTextSelectionHandleControls;
       default:
         return materialTextSelectionHandleControls;

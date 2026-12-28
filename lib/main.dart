@@ -44,34 +44,17 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   AppForeground.instance.start();
 
-  // firebase_core/firebase_crashlytics have no Linux/Windows implementation
-  // (DefaultFirebaseOptions.currentPlatform only covers android/iOS) — skip
-  // Firebase entirely on desktop platforms that lack it rather than crash.
-  final firebaseSupported =
-      !kIsWeb && (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS);
+  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
 
-  if (firebaseSupported) {
-    await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  FlutterError.onError = (details) {
+    FlutterError.presentError(details);
+    FirebaseCrashlytics.instance.recordFlutterFatalError(details);
+  };
 
-    FlutterError.onError = (details) {
-      FlutterError.presentError(details);
-      FirebaseCrashlytics.instance.recordFlutterFatalError(details);
-    };
-
-    PlatformDispatcher.instance.onError = (error, stack) {
-      FirebaseCrashlytics.instance.recordError(error, stack, fatal: true);
-      return true;
-    };
-  } else {
-    // No Crashlytics here, but still need a handler — without one, an
-    // uncaught error outside the widget build phase (e.g. an async frame
-    // callback) takes the whole process down instead of just logging.
-    FlutterError.onError = FlutterError.presentError;
-    PlatformDispatcher.instance.onError = (error, stack) {
-      debugPrint('Uncaught error: $error\n$stack');
-      return true;
-    };
-  }
+  PlatformDispatcher.instance.onError = (error, stack) {
+    FirebaseCrashlytics.instance.recordError(error, stack, fatal: true);
+    return true;
+  };
 
   const MethodChannel('deskconn/shell_notification').setMethodCallHandler((call) async {
     final realm = (call.arguments as Map?)?.entries

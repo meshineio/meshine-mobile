@@ -25,9 +25,8 @@ class PortForwardScreen extends StatelessWidget {
 
 class PortForwardView extends StatefulWidget {
   final DesktopSessionLaunchConfig config;
-  final bool embedded;
 
-  const PortForwardView({super.key, required this.config, this.embedded = false});
+  const PortForwardView({super.key, required this.config});
 
   @override
   State<PortForwardView> createState() => _PortForwardViewState();

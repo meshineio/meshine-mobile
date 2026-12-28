@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:in_app_update/in_app_update.dart';
 
@@ -17,7 +16,7 @@ class UpdateService {
   /// Checks Play for a newer version and starts the update. [messenger] shows
   /// the "restart to update" prompt once a background download finishes.
   Future<void> checkForUpdate(ScaffoldMessengerState? Function() messenger) async {
-    if (kIsWeb || !Platform.isAndroid) return;
+    if (!Platform.isAndroid) return;
     try {
       final info = await InAppUpdate.checkForUpdate();
 

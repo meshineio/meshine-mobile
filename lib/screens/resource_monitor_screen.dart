@@ -63,9 +63,8 @@ class ResourceMonitorScreen extends StatelessWidget {
 
 class ResourceMonitorView extends StatefulWidget {
   final DesktopSessionLaunchConfig config;
-  final bool embedded;
 
-  const ResourceMonitorView({super.key, required this.config, this.embedded = false});
+  const ResourceMonitorView({super.key, required this.config});
 
   @override
   State<ResourceMonitorView> createState() => _ResourceMonitorViewState();
