@@ -76,17 +76,13 @@ jobs:
           status: completed
 
       - uses: google-github-actions/auth@v3
-        id: play
         with:
           credentials_json: ${{ secrets.PLAY_STORE_SERVICE_ACCOUNT_JSON }}
-          token_format: access_token
-          access_token_scopes: https://www.googleapis.com/auth/androidpublisher
 
       - name: Wait for Google Play to publish the build
         timeout-minutes: 30
-        env:
-          TOKEN: ${{ steps.play.outputs.access_token }}
         run: |
+          TOKEN=$(gcloud auth application-default print-access-token --scopes=https://www.googleapis.com/auth/androidpublisher)
           URL="https://androidpublisher.googleapis.com/androidpublisher/v3/applications/io.xconn.deskconn/tracks/$TRACK/releases"
           while true; do
             releases=$(curl -fsS --retry 3 -H "Authorization: Bearer $TOKEN" "$URL")
