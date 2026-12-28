@@ -1,3 +1,4 @@
+import 'package:deskconn_mobile_app/widgets/content_width.dart';
 import 'package:deskconn_mobile_app/core/constants.dart';
 import 'package:deskconn_mobile_app/core/errors/deskconn_error_mapper.dart';
 import 'package:deskconn_mobile_app/core/errors/deskconn_error_messages.dart';
@@ -165,11 +166,8 @@ class _AccountList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 640),
-        child: ListView(padding: const EdgeInsets.all(DeskconnSpacing.lg), children: children),
-      ),
+    return ContentWidth(
+      child: ListView(padding: const EdgeInsets.all(DeskconnSpacing.lg), children: children),
     );
   }
 }

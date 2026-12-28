@@ -1,3 +1,4 @@
+import 'package:deskconn_mobile_app/widgets/content_width.dart';
 import 'package:deskconn_mobile_app/core/wamp/cloud_connection_manager.dart';
 import 'package:deskconn_mobile_app/core/wamp/cloud_protocol.dart';
 import 'package:deskconn_mobile_app/core/wamp/desktop_connection_manager.dart';
@@ -114,46 +115,48 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
 
     return Scaffold(
       appBar: AppBar(title: const Text('Connection')),
-      body: ListView(
-        padding: const EdgeInsets.all(DeskconnSpacing.md),
-        children: [
-          const SectionHeader(title: 'CLOUD PROTOCOL'),
-          AppCard(
-            child: RadioGroup<CloudProtocol>(
-              groupValue: _protocol,
-              onChanged: (value) {
-                if (value != null && value != _protocol) _choose(value);
-              },
-              child: Column(
-                children: [
-                  for (final protocol in CloudProtocol.values)
-                    RadioListTile<CloudProtocol>(
-                      title: Text(protocol.label),
-                      subtitle: Text(protocol.description),
-                      value: protocol,
-                    ),
-                ],
+      body: ContentWidth(
+        child: ListView(
+          padding: const EdgeInsets.all(DeskconnSpacing.md),
+          children: [
+            const SectionHeader(title: 'CLOUD PROTOCOL'),
+            AppCard(
+              child: RadioGroup<CloudProtocol>(
+                groupValue: _protocol,
+                onChanged: (value) {
+                  if (value != null && value != _protocol) _choose(value);
+                },
+                child: Column(
+                  children: [
+                    for (final protocol in CloudProtocol.values)
+                      RadioListTile<CloudProtocol>(
+                        title: Text(protocol.label),
+                        subtitle: Text(protocol.description),
+                        value: protocol,
+                      ),
+                  ],
+                ),
               ),
             ),
-          ),
-          const SizedBox(height: DeskconnSpacing.lg),
-          const SectionHeader(title: 'STATUS'),
-          ListenableBuilder(
-            listenable: Listenable.merge([manager.activeRealms, manager.reconnectingRealms, manager.directRealms]),
-            builder: (context, _) => AppCard(
-              child: Column(
-                children: [
-                  _cloudTile(provider),
-                  for (final desktop in provider.desktops)
-                    if (manager.activeRealms.value.contains(desktop['realm']?.toString())) ...[
-                      const AppCardDivider(),
-                      _machineTile(desktop['realm'].toString(), desktop['name']?.toString() ?? 'Machine'),
-                    ],
-                ],
+            const SizedBox(height: DeskconnSpacing.lg),
+            const SectionHeader(title: 'STATUS'),
+            ListenableBuilder(
+              listenable: Listenable.merge([manager.activeRealms, manager.reconnectingRealms, manager.directRealms]),
+              builder: (context, _) => AppCard(
+                child: Column(
+                  children: [
+                    _cloudTile(provider),
+                    for (final desktop in provider.desktops)
+                      if (manager.activeRealms.value.contains(desktop['realm']?.toString())) ...[
+                        const AppCardDivider(),
+                        _machineTile(desktop['realm'].toString(), desktop['name']?.toString() ?? 'Machine'),
+                      ],
+                  ],
+                ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
