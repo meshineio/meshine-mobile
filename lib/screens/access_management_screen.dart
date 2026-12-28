@@ -1,3 +1,4 @@
+import 'package:deskconn_mobile_app/widgets/content_width.dart';
 import 'package:deskconn_mobile_app/core/access/access_api.dart';
 import 'package:deskconn_mobile_app/providers/session_provider.dart';
 import 'package:deskconn_mobile_app/widgets/app_empty_state.dart';
@@ -256,7 +257,7 @@ class AccessManagementScreen extends StatelessWidget {
             ],
           ),
         ),
-        body: const TabBarView(children: [_MachinesTab(), _InvitationsTab()]),
+        body: ContentWidth(child: const TabBarView(children: [_MachinesTab(), _InvitationsTab()])),
       ),
     );
   }
@@ -580,22 +581,24 @@ class _MachineAccessScreenState extends State<MachineAccessScreen> {
               label: const Text('Invite'),
             )
           : null,
-      body: _Loader<_MachineAccessData>(
-        key: _key,
-        load: _load,
-        failure: 'Could not load access for this machine.',
-        builder: (context, data, reload) => DefaultTabController(
-          length: data.canManage ? 2 : 1,
-          child: Column(
-            children: [
-              TabBar(
-                tabs: [
-                  Tab(text: 'People (${data.users.length})'),
-                  if (data.canManage) Tab(text: 'Invites (${data.invites.length})'),
-                ],
-              ),
-              Expanded(child: TabBarView(children: [_people(data), if (data.canManage) _sentInvites(data)])),
-            ],
+      body: ContentWidth(
+        child: _Loader<_MachineAccessData>(
+          key: _key,
+          load: _load,
+          failure: 'Could not load access for this machine.',
+          builder: (context, data, reload) => DefaultTabController(
+            length: data.canManage ? 2 : 1,
+            child: Column(
+              children: [
+                TabBar(
+                  tabs: [
+                    Tab(text: 'People (${data.users.length})'),
+                    if (data.canManage) Tab(text: 'Invites (${data.invites.length})'),
+                  ],
+                ),
+                Expanded(child: TabBarView(children: [_people(data), if (data.canManage) _sentInvites(data)])),
+              ],
+            ),
           ),
         ),
       ),

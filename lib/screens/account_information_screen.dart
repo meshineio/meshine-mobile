@@ -1,3 +1,4 @@
+import 'package:deskconn_mobile_app/widgets/content_width.dart';
 import 'package:deskconn_mobile_app/core/constants.dart';
 import 'package:deskconn_mobile_app/core/errors/deskconn_error_mapper.dart';
 import 'package:deskconn_mobile_app/core/errors/deskconn_error_messages.dart';
@@ -74,54 +75,52 @@ class _AccountInformationScreenState extends State<AccountInformationScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('Account information')),
       body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 480),
-            child: ListView(
-              padding: const EdgeInsets.all(DeskconnSpacing.lg),
-              children: [
-                ProfileHeader(name: name.isEmpty ? email : name, subtitle: email),
-                const SizedBox(height: DeskconnSpacing.lg),
-                AppCard(
-                  padding: const EdgeInsets.all(DeskconnSpacing.md),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      TextField(
-                        controller: _nameCtrl,
-                        enabled: !_saving,
-                        textCapitalization: TextCapitalization.words,
-                        autofillHints: const [AutofillHints.name],
-                        textInputAction: TextInputAction.done,
-                        decoration: const InputDecoration(labelText: 'Name', prefixIcon: Icon(Icons.person_outline)),
-                        onChanged: (_) => setState(() {}),
-                        onSubmitted: (_) => _save(),
+        child: ContentWidth(
+          maxWidth: ContentWidth.form,
+          child: ListView(
+            padding: const EdgeInsets.all(DeskconnSpacing.lg),
+            children: [
+              ProfileHeader(name: name.isEmpty ? email : name, subtitle: email),
+              const SizedBox(height: DeskconnSpacing.lg),
+              AppCard(
+                padding: const EdgeInsets.all(DeskconnSpacing.md),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    TextField(
+                      controller: _nameCtrl,
+                      enabled: !_saving,
+                      textCapitalization: TextCapitalization.words,
+                      autofillHints: const [AutofillHints.name],
+                      textInputAction: TextInputAction.done,
+                      decoration: const InputDecoration(labelText: 'Name', prefixIcon: Icon(Icons.person_outline)),
+                      onChanged: (_) => setState(() {}),
+                      onSubmitted: (_) => _save(),
+                    ),
+                    const SizedBox(height: DeskconnSpacing.md),
+                    TextFormField(
+                      initialValue: email,
+                      enabled: false,
+                      decoration: const InputDecoration(
+                        labelText: 'Email',
+                        prefixIcon: Icon(Icons.mail_outline),
+                        helperText: 'Your email can\'t be changed.',
                       ),
-                      const SizedBox(height: DeskconnSpacing.md),
-                      TextFormField(
-                        initialValue: email,
-                        enabled: false,
-                        decoration: const InputDecoration(
-                          labelText: 'Email',
-                          prefixIcon: Icon(Icons.mail_outline),
-                          helperText: 'Your email can\'t be changed.',
-                        ),
-                      ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: DeskconnSpacing.lg),
-                SizedBox(
-                  height: DeskconnUI.buttonHeight,
-                  child: FilledButton(
-                    onPressed: _canSave ? _save : null,
-                    child: _saving
-                        ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                        : const Text('Save changes'),
-                  ),
+              ),
+              const SizedBox(height: DeskconnSpacing.lg),
+              SizedBox(
+                height: DeskconnUI.buttonHeight,
+                child: FilledButton(
+                  onPressed: _canSave ? _save : null,
+                  child: _saving
+                      ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Text('Save changes'),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),

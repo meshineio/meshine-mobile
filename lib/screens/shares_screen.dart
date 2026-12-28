@@ -1,3 +1,4 @@
+import 'package:deskconn_mobile_app/widgets/content_width.dart';
 import 'package:deskconn_mobile_app/core/file_explorer/share_links.dart';
 import 'package:deskconn_mobile_app/core/file_explorer/utils.dart' show formatSize;
 import 'package:deskconn_mobile_app/providers/session_provider.dart';
@@ -158,49 +159,51 @@ class _SharesScreenState extends State<SharesScreen> {
 
     return Scaffold(
       appBar: AppBar(title: const Text('Shares')),
-      body: RefreshIndicator(
-        onRefresh: _load,
-        child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.all(DeskconnSpacing.md),
-          children: [
-            if (shares != null && shares.isNotEmpty) ...[
-              TextField(
-                controller: _search,
-                decoration: InputDecoration(
-                  hintText: 'Search by name, desktop or email',
-                  prefixIcon: const Icon(Icons.search, size: 20),
-                  suffixIcon: query.isEmpty
-                      ? null
-                      : IconButton(
-                          tooltip: 'Clear',
-                          icon: const Icon(Icons.close, size: 20),
-                          onPressed: () => setState(_search.clear),
-                        ),
-                  isDense: true,
+      body: ContentWidth(
+        child: RefreshIndicator(
+          onRefresh: _load,
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.all(DeskconnSpacing.md),
+            children: [
+              if (shares != null && shares.isNotEmpty) ...[
+                TextField(
+                  controller: _search,
+                  decoration: InputDecoration(
+                    hintText: 'Search by name, desktop or email',
+                    prefixIcon: const Icon(Icons.search, size: 20),
+                    suffixIcon: query.isEmpty
+                        ? null
+                        : IconButton(
+                            tooltip: 'Clear',
+                            icon: const Icon(Icons.close, size: 20),
+                            onPressed: () => setState(_search.clear),
+                          ),
+                    isDense: true,
+                  ),
+                  onChanged: (_) => setState(() {}),
                 ),
-                onChanged: (_) => setState(() {}),
-              ),
-              const SizedBox(height: DeskconnSpacing.md),
+                const SizedBox(height: DeskconnSpacing.md),
+              ],
+              if (_error != null) ...[
+                Text(_error!, style: TextStyle(color: scheme.error)),
+                const SizedBox(height: DeskconnSpacing.md),
+              ],
+              if (shares == null && _error == null)
+                const Padding(
+                  padding: EdgeInsets.all(DeskconnSpacing.xl),
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              else if (shares != null && shares.isEmpty)
+                message('Nothing shared yet. Share a file or folder from its menu in Files.')
+              else if (shares != null && found.isEmpty)
+                message('No shares match “${_search.text.trim()}”.')
+              else ...[
+                if (active.isNotEmpty) section('ACTIVE', active),
+                if (recent.isNotEmpty) section('RECENT', recent),
+              ],
             ],
-            if (_error != null) ...[
-              Text(_error!, style: TextStyle(color: scheme.error)),
-              const SizedBox(height: DeskconnSpacing.md),
-            ],
-            if (shares == null && _error == null)
-              const Padding(
-                padding: EdgeInsets.all(DeskconnSpacing.xl),
-                child: Center(child: CircularProgressIndicator()),
-              )
-            else if (shares != null && shares.isEmpty)
-              message('Nothing shared yet. Share a file or folder from its menu in Files.')
-            else if (shares != null && found.isEmpty)
-              message('No shares match “${_search.text.trim()}”.')
-            else ...[
-              if (active.isNotEmpty) section('ACTIVE', active),
-              if (recent.isNotEmpty) section('RECENT', recent),
-            ],
-          ],
+          ),
         ),
       ),
     );

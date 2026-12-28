@@ -5,6 +5,7 @@ import 'package:deskconn_mobile_app/screens/connection_screen.dart';
 import 'package:deskconn_mobile_app/screens/shares_screen.dart';
 import 'package:deskconn_mobile_app/screens/sign_in_screen.dart';
 import 'package:deskconn_mobile_app/theme/spacing.dart';
+import 'package:deskconn_mobile_app/widgets/content_width.dart';
 import 'package:deskconn_mobile_app/widgets/app_card.dart';
 import 'package:deskconn_mobile_app/widgets/settings_tile.dart';
 import 'package:flutter/material.dart';
@@ -75,63 +76,70 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
     return Scaffold(
       appBar: AppBar(title: const Text('Settings')),
-      body: ListView(
-        padding: const EdgeInsets.all(DeskconnSpacing.md),
-        children: [
-          AppCard(
-            child: Column(
-              children: [
-                SettingsTile(
-                  icon: Icons.person_outline,
-                  title: 'Account',
-                  trailing: const Icon(Icons.chevron_right, size: 20),
-                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AccountScreen())),
-                ),
-                // A standalone machine is reached without the cloud.
-                if (context.watch<SessionProvider>().standalone == null) ...[
-                  const AppCardDivider(),
+      body: ContentWidth(
+        child: ListView(
+          padding: const EdgeInsets.all(DeskconnSpacing.md),
+          children: [
+            AppCard(
+              child: Column(
+                children: [
                   SettingsTile(
-                    icon: Icons.settings_ethernet,
-                    title: 'Connection',
+                    icon: Icons.person_outline,
+                    title: 'Account',
                     trailing: const Icon(Icons.chevron_right, size: 20),
-                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ConnectionScreen())),
+                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AccountScreen())),
                   ),
+                  // A standalone machine is reached without the cloud.
+                  if (context.watch<SessionProvider>().standalone == null) ...[
+                    const AppCardDivider(),
+                    SettingsTile(
+                      icon: Icons.settings_ethernet,
+                      title: 'Connection',
+                      trailing: const Icon(Icons.chevron_right, size: 20),
+                      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ConnectionScreen())),
+                    ),
+                    const AppCardDivider(),
+                    SettingsTile(
+                      icon: Icons.share_outlined,
+                      title: 'Shares',
+                      trailing: const Icon(Icons.chevron_right, size: 20),
+                      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SharesScreen())),
+                    ),
+                  ],
                   const AppCardDivider(),
                   SettingsTile(
-                    icon: Icons.share_outlined,
-                    title: 'Shares',
-                    trailing: const Icon(Icons.chevron_right, size: 20),
-                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SharesScreen())),
+                    icon: Icons.brightness_6_outlined,
+                    title: 'Theme',
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          _themeLabel(theme.mode),
+                          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                            color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        const Icon(Icons.chevron_right, size: 20),
+                      ],
+                    ),
+                    onTap: () => _chooseTheme(context),
                   ),
                 ],
-                const AppCardDivider(),
-                SettingsTile(
-                  icon: Icons.brightness_6_outlined,
-                  title: 'Theme',
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        _themeLabel(theme.mode),
-                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6),
-                        ),
-                      ),
-                      const SizedBox(width: 4),
-                      const Icon(Icons.chevron_right, size: 20),
-                    ],
-                  ),
-                  onTap: () => _chooseTheme(context),
-                ),
-              ],
+              ),
             ),
-          ),
-          const SizedBox(height: DeskconnSpacing.lg),
-          // On its own, away from the other settings, so it is not tapped by accident.
-          AppCard(
-            child: SettingsTile(icon: Icons.logout, title: 'Logout', destructive: true, onTap: () => _logout(context)),
-          ),
-        ],
+            const SizedBox(height: DeskconnSpacing.lg),
+            // On its own, away from the other settings, so it is not tapped by accident.
+            AppCard(
+              child: SettingsTile(
+                icon: Icons.logout,
+                title: 'Logout',
+                destructive: true,
+                onTap: () => _logout(context),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
