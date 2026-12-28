@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 
 import 'terminal_background_service.dart';
 import 'terminal_controller.dart';
+import 'terminal_registry.dart';
 import 'terminal_session_store.dart';
 import 'terminal_stream.dart';
 
@@ -93,6 +94,35 @@ class RunningSessions {
   bool elsewhere(TerminalSessionInfo session) => session.attached && !mine.containsKey(session.id);
 }
 
+/// Sessions fetched before the terminal opens, over [connection].
+class _Prefetch {
+  _Prefetch(this.connection, this.running);
+
+  final DesktopConnection connection;
+  final Future<RunningSessions?> running;
+  final _age = Stopwatch()..start();
+
+  /// Sessions may start and end elsewhere, so what was fetched is only good for a while.
+  static const _maxAge = Duration(seconds: 15);
+
+  bool usableOn(DesktopConnection? current) => identical(connection, current) && _age.elapsed < _maxAge;
+}
+
+final Map<String, _Prefetch> _prefetches = {};
+
+/// Fetches the sessions running on [realm], if it is connected, for the terminal to open without
+/// waiting for them (see [sessionsToResume]).
+void prefetchSessions({required String realm, required String desktopName, required bool webRtcEnabled}) {
+  final connection = DesktopConnectionManager().peek(realm);
+  // With tabs open, the terminal shows those instead.
+  if (connection == null || TerminalRegistry().hasTabs(realm)) return;
+  if (_prefetches[realm]?.usableOn(connection) ?? false) return;
+  _prefetches[realm] = _Prefetch(
+    connection,
+    _fetchSessions(realm: realm, desktopName: desktopName, webRtcEnabled: webRtcEnabled),
+  );
+}
+
 /// The sessions running on [realm], to resume when its terminal opens. Sessions the app had
 /// open that ended meanwhile are forgotten, and ones whose tab was closed while offline are ended
 /// now instead of offered. Null when the desktop can't be asked, such as an older one without
@@ -102,13 +132,28 @@ Future<RunningSessions?> sessionsToResume({
   required String desktopName,
   required bool webRtcEnabled,
 }) async {
+  final prefetch = _prefetches.remove(realm);
+  if (prefetch != null && prefetch.usableOn(DesktopConnectionManager().peek(realm))) {
+    final running = await prefetch.running;
+    if (running != null) return running;
+  }
+  return _fetchSessions(realm: realm, desktopName: desktopName, webRtcEnabled: webRtcEnabled);
+}
+
+Future<RunningSessions?> _fetchSessions({
+  required String realm,
+  required String desktopName,
+  required bool webRtcEnabled,
+}) async {
   try {
     final connection = await _connection(realm, desktopName, webRtcEnabled);
+    // Read before asking, so that a session opened meanwhile isn't taken for one that ended.
+    final remembered = await TerminalSessionStore.instance.sessions(realm);
     final running = await listTerminalSessions(connection.session);
     final runningIds = {for (final s in running) s.id};
     final mine = <String, String>{};
     final ended = <String>{};
-    for (final stored in await TerminalSessionStore.instance.sessions(realm)) {
+    for (final stored in remembered) {
       if (!runningIds.contains(stored.id)) {
         await TerminalSessionStore.instance.remove(realm, stored.id);
       } else if (stored.closing) {
