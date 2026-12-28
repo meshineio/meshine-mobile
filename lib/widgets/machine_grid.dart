@@ -212,8 +212,7 @@ class _MachineGridState extends State<MachineGrid> {
         privateKey: privateKey,
         webRtcEnabled: webRtcEnabled,
       );
-      await DesktopConnectionManager.checkAgentOnline(connection.session, const Duration(seconds: 5));
-      connection.isAgentOnline = true;
+      await DesktopConnectionManager().ensureAgentOnline(connection);
       await LastUsedRealmStore.set(realm);
       return true;
     } catch (_) {

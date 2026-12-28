@@ -393,7 +393,11 @@ class DesktopConnectionManager {
     connection.session.onDisconnect(() {
       unawaited(_dropConnection(key, connection, reason: 'session disconnected'));
     });
-    unawaited(_verifyAgent(key, connection));
+    if (connection.isAgentOnline) {
+      agentStatusRevision.value++;
+    } else {
+      unawaited(ensureAgentOnline(connection).catchError((_) {}));
+    }
     // Polled only once cached: the poll stops as soon as its connection is no longer the realm's.
     if (connection.negotiatesDirect) unawaited(followDirectPath(realm, connection));
 
@@ -468,11 +472,12 @@ class DesktopConnectionManager {
       return DesktopConnection(session: signalingSession, isP2P: false);
     }
 
-    await _requireAgentOnline(realm, signalingSession);
+    final agentOnline = await _requireAgentOnline(realm, signalingSession);
 
     // The hub session is usable as soon as it connects: negotiation to a direct
     // path runs in the background and new calls use the hub until it is up.
-    final connection = DesktopConnection(session: signalingSession, isP2P: false, negotiatesDirect: true);
+    final connection = DesktopConnection(session: signalingSession, isP2P: false, negotiatesDirect: true)
+      ..isAgentOnline = agentOnline;
     _log('connect success realm=$realm transport=hub (direct negotiating)');
     return connection;
   }
@@ -529,25 +534,37 @@ class DesktopConnectionManager {
     agentStatusRevision.value++;
   }
 
-  Future<void> _verifyAgent(String key, DesktopConnection connection) async {
-    if (connection.isAgentOnline) return;
-    try {
-      await checkAgentOnline(connection.session, const Duration(seconds: 5));
-      if (_connections[key] == connection) _setAgentOnline(connection, true);
-    } catch (_) {}
+  final Expando<Future<void>> _agentChecks = Expando();
+
+  /// Fails unless [connection]'s agent answers. A connection it has answered on isn't checked
+  /// again, and callers meanwhile share one check.
+  Future<void> ensureAgentOnline(DesktopConnection connection) {
+    if (connection.isAgentOnline) return Future.value();
+    return _agentChecks[connection] ??= () async {
+      try {
+        await checkAgentOnline(connection.session, const Duration(seconds: 5));
+        if (connection.session.isConnected()) _setAgentOnline(connection, true);
+      } finally {
+        _agentChecks[connection] = null;
+      }
+    }();
   }
 
-  /// Closes [session] and fails when the desktop agent answers that it is offline.
-  Future<void> _requireAgentOnline(String realm, Session session) async {
+  /// Whether the desktop agent answered. Closes [session] and fails when it answers that it is
+  /// offline.
+  Future<bool> _requireAgentOnline(String realm, Session session) async {
     try {
       await checkAgentOnline(session, const Duration(seconds: 4));
+      return true;
     } on ApplicationError catch (e) {
       _log('connect failed realm=$realm agent_offline=$e');
       try {
         await session.close();
       } catch (_) {}
       rethrow;
-    } catch (_) {}
+    } catch (_) {
+      return false;
+    }
   }
 
   static const _disposeWaitLimit = Duration(seconds: 2);
@@ -736,6 +753,7 @@ class DesktopConnectionManager {
     bool stillWanted() => _savedConfigs[realm] != null && _reconnectGeneration[realm] == generation;
 
     Future<DesktopConnection?> tryConnect() async {
+      final existing = peek(realm);
       DesktopConnection? candidate;
       try {
         candidate = await _connectShared(
@@ -744,8 +762,9 @@ class DesktopConnectionManager {
           webRtcEnabled: config.webRtcEnabled,
           privateKey: config.privateKey,
         );
-        await checkAgentOnline(candidate.session, const Duration(seconds: 5));
-        _setAgentOnline(candidate, true);
+        // One that outlived the network change is checked anew, as its agent may not have.
+        if (candidate == existing) _setAgentOnline(candidate, false);
+        await ensureAgentOnline(candidate);
         return candidate;
       } catch (e) {
         _log('reconnect attempt failed realm=$realm: $e');

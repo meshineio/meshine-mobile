@@ -1116,9 +1116,8 @@ class _DesktopDetailsScreenState extends State<DesktopDetailsScreen>
         return connection.isP2P ? DesktopConnectionStatus.p2p : DesktopConnectionStatus.routed;
       }
 
-      final desktopOnline = await _isDesktopAgentOnline(connection.session);
+      final desktopOnline = await _isDesktopAgentOnline(connection);
       if (desktopOnline) {
-        connection.isAgentOnline = true;
         return connection.isP2P ? DesktopConnectionStatus.p2p : DesktopConnectionStatus.routed;
       }
 
@@ -1136,9 +1135,9 @@ class _DesktopDetailsScreenState extends State<DesktopDetailsScreen>
     unawaited(_probeDesktopConnection());
   }
 
-  Future<bool> _isDesktopAgentOnline(Session session) async {
+  Future<bool> _isDesktopAgentOnline(DesktopConnection connection) async {
     try {
-      await DesktopConnectionManager.checkAgentOnline(session, const Duration(seconds: 5));
+      await DesktopConnectionManager().ensureAgentOnline(connection);
       return true;
     } catch (e) {
       if (e.toString().toLowerCase().contains('wamp.error.no_such_procedure')) {
