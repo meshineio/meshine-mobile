@@ -56,6 +56,12 @@ class Session {
     throw StateError("$uri ended without a final result");
   }
 
+  /// Calls [procedure] with [arg], for what it returns before its stream, and the stream.
+  Future<(dynamic, RPCByteStream)> callForStream(String procedure, Uint8List arg) async {
+    final result = await native.call(procedure).arg(arg);
+    return (result.args.first, RPCByteStream(await result.argStream(1)));
+  }
+
   Future<RPCByteStream> openRPCStream(String procedure, {bool input = false}) async {
     if (!input) {
       // A download takes the call's path, direct when it is up, as with the legacy WebRTC session:

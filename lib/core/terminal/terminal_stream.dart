@@ -125,24 +125,16 @@ Future<TerminalAttachment> openTerminalSession(
   required void Function(Uint8List data) onOutput,
   required void Function(TerminalEnd end) onEnd,
 }) async {
-  final wire = await ShellWire.open(session, terminalStreamProcedure);
-  final Map<String, dynamic> reply;
+  final (wire, reply) = await ShellWire.request(session, terminalStreamProcedure, {
+    'op': attach == null ? 'create' : 'attach',
+    'session': ?attach,
+    if (token != null && token.isNotEmpty) 'token': token,
+    'since': ?since,
+    if (takeover) 'takeover': true,
+    'cols': cols,
+    'rows': rows,
+  });
   try {
-    await wire.write(
-      shellKindControl,
-      utf8.encode(
-        jsonEncode({
-          'op': attach == null ? 'create' : 'attach',
-          'session': ?attach,
-          if (token != null && token.isNotEmpty) 'token': token,
-          'since': ?since,
-          if (takeover) 'takeover': true,
-          'cols': cols,
-          'rows': rows,
-        }),
-      ),
-    );
-    reply = await wire.readControl();
     _throwIfRefused(reply);
   } catch (_) {
     await wire.close();
@@ -251,10 +243,8 @@ class TerminalSessionInfo {
 
 /// The user's sessions running on the desktop.
 Future<List<TerminalSessionInfo>> listTerminalSessions(Session session) async {
-  final wire = await ShellWire.open(session, terminalStreamProcedure);
+  final (wire, reply) = await ShellWire.request(session, terminalStreamProcedure, {'op': 'list'});
   try {
-    await wire.write(shellKindControl, utf8.encode(jsonEncode({'op': 'list'})));
-    final reply = await wire.readControl();
     _throwIfRefused(reply);
     final sessions = reply['sessions'];
     if (sessions is! List) return const [];
@@ -266,10 +256,9 @@ Future<List<TerminalSessionInfo>> listTerminalSessions(Session session) async {
 
 /// Ends [id] and its processes on the desktop.
 Future<void> terminateTerminalSession(Session session, String id) async {
-  final wire = await ShellWire.open(session, terminalStreamProcedure);
+  final (wire, reply) = await ShellWire.request(session, terminalStreamProcedure, {'op': 'terminate', 'session': id});
   try {
-    await wire.write(shellKindControl, utf8.encode(jsonEncode({'op': 'terminate', 'session': id})));
-    _throwIfRefused(await wire.readControl());
+    _throwIfRefused(reply);
   } finally {
     await wire.close();
   }
