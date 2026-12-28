@@ -82,16 +82,11 @@ class MachinePager extends StatefulWidget {
 }
 
 class _MachinePagerState extends State<MachinePager> {
-  static const _indicatorLinger = Duration(milliseconds: 700);
-  static const indicatorGap = 14.0;
-
   late final List<Map<String, dynamic>> _desktops;
   late final List<DesktopPageHandle> _handles;
   late final PageController _controller;
   late int _page;
   bool _showSettings = false;
-  bool _showIndicator = false;
-  Timer? _indicatorTimer;
 
   DesktopPageHandle get _current => _handles[_page];
 
@@ -142,7 +137,6 @@ class _MachinePagerState extends State<MachinePager> {
   @override
   void dispose() {
     OpenTargets.instance.pending.removeListener(_claimOpenTarget);
-    _indicatorTimer?.cancel();
     for (final handle in _handles) {
       handle.dispose();
     }
@@ -158,20 +152,6 @@ class _MachinePagerState extends State<MachinePager> {
     setState(() => _page = page);
     final realm = _desktops[page]['realm']?.toString();
     if (realm != null) unawaited(LastUsedRealmStore.set(realm));
-  }
-
-  bool _onScroll(ScrollNotification notification) {
-    if (notification.depth != 0 || _desktops.length < 2) return false;
-    if (notification is ScrollStartNotification || notification is ScrollUpdateNotification) {
-      _indicatorTimer?.cancel();
-      if (!_showIndicator) setState(() => _showIndicator = true);
-    } else if (notification is ScrollEndNotification) {
-      _indicatorTimer?.cancel();
-      _indicatorTimer = Timer(_indicatorLinger, () {
-        if (mounted) setState(() => _showIndicator = false);
-      });
-    }
-    return false;
   }
 
   @override
@@ -206,21 +186,18 @@ class _MachinePagerState extends State<MachinePager> {
             Stack(
               fit: StackFit.expand,
               children: [
-                NotificationListener<ScrollNotification>(
-                  onNotification: _onScroll,
-                  child: PageView.builder(
-                    controller: _controller,
-                    physics: current.appOpen.value ? const NeverScrollableScrollPhysics() : null,
-                    onPageChanged: _onPageChanged,
-                    itemCount: _desktops.length,
-                    itemBuilder: (context, index) => GestureDetector(
-                      key: ValueKey(_desktops[index]['realm']),
-                      behavior: HitTestBehavior.translucent,
-                      onVerticalDragUpdate: (_) {},
-                      child:
-                          widget.pageBuilder?.call(_desktops[index], _handles[index]) ??
-                          DesktopDetailsScreen(desktop: _desktops[index], handle: _handles[index]),
-                    ),
+                // Machines switch only from the Machines button, or a tapped notification, never by
+                // swiping, so that a stray swipe can't change the machine.
+                PageView.builder(
+                  controller: _controller,
+                  physics: const NeverScrollableScrollPhysics(),
+                  onPageChanged: _onPageChanged,
+                  itemCount: _desktops.length,
+                  itemBuilder: (context, index) => KeyedSubtree(
+                    key: ValueKey(_desktops[index]['realm']),
+                    child:
+                        widget.pageBuilder?.call(_desktops[index], _handles[index]) ??
+                        DesktopDetailsScreen(desktop: _desktops[index], handle: _handles[index]),
                   ),
                 ),
                 if (!current.appOpen.value)
@@ -235,61 +212,12 @@ class _MachinePagerState extends State<MachinePager> {
                       onRetry: current.retryConnection,
                     ),
                   ),
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 25 + MediaQuery.textScalerOf(context).scale(15),
-                  child: IgnorePointer(
-                    child: AnimatedOpacity(
-                      opacity: _showIndicator ? 1 : 0,
-                      duration: DeskconnMotion.normal,
-                      child: _PageIndicator(count: _desktops.length, controller: _controller),
-                    ),
-                  ),
-                ),
               ],
             ),
             const SettingsScreen(),
           ],
         ),
       ),
-    );
-  }
-}
-
-class _PageIndicator extends StatelessWidget {
-  final int count;
-  final PageController controller;
-
-  const _PageIndicator({required this.count, required this.controller});
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: controller,
-      builder: (context, _) {
-        final page = controller.hasClients && controller.position.haveDimensions
-            ? controller.page ?? controller.initialPage.toDouble()
-            : controller.initialPage.toDouble();
-        return Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            for (var i = 0; i < count; i++)
-              Container(
-                width: 7,
-                height: 7,
-                margin: const EdgeInsets.symmetric(horizontal: 4),
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: DeskconnOverlay.foreground.withValues(
-                    alpha: 0.35 + 0.65 * (1 - (page - i).abs().clamp(0.0, 1.0)),
-                  ),
-                  boxShadow: [BoxShadow(color: DeskconnOverlay.dotShadow, blurRadius: 3)],
-                ),
-              ),
-          ],
-        );
-      },
     );
   }
 }
@@ -1007,7 +935,6 @@ class _DesktopDetailsScreenState extends State<DesktopDetailsScreen>
                           },
                         ),
                       ),
-                      if (widget.handle != null) const SizedBox(height: _MachinePagerState.indicatorGap),
                       Visibility(
                         visible: widget.handle == null,
                         maintainSize: true,
