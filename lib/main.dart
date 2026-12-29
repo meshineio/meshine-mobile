@@ -25,6 +25,7 @@ import 'package:deskconn_mobile_app/theme/motion.dart';
 import 'package:deskconn_mobile_app/theme/system_ui.dart';
 import 'package:deskconn_mobile_app/theme/typography.dart';
 import 'package:deskconn_mobile_app/widgets/exit_guard.dart';
+import 'package:deskconn_mobile_app/widgets/launch_status.dart';
 import 'package:deskconn_mobile_app/widgets/logo.dart';
 import 'package:deskconn_mobile_app/widgets/offline_dialog.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -145,7 +146,9 @@ class DeskconnApp extends StatelessWidget {
 }
 
 class _SplashContent extends StatelessWidget {
-  const _SplashContent();
+  const _SplashContent({this.status});
+
+  final Widget? status;
 
   @override
   Widget build(BuildContext context) {
@@ -161,7 +164,7 @@ class _SplashContent extends StatelessWidget {
           const SizedBox(height: 16),
           Text('Deskconn', style: DeskconnTypography.title(context)),
           const SizedBox(height: 40),
-          const SizedBox(height: 24, width: 24, child: CircularProgressIndicator(strokeWidth: 2.5)),
+          status ?? const SizedBox(height: 24, width: 24, child: CircularProgressIndicator(strokeWidth: 2.5)),
         ],
       ),
     );
@@ -181,12 +184,18 @@ class _AppBootstrapState extends State<AppBootstrap> with WidgetsBindingObserver
   Map<String, String>? _desktopNames;
   bool _handlingSharedFiles = false;
   Map<String, dynamic>? _autoOpenDesktop;
+  Completer<bool>? _recovery;
+  bool _updateCheckStarted = false;
+  late final StreamSubscription<void> _networkSubscription;
 
   @override
   void initState() {
     super.initState();
     _wasOffline = !ConnectivityService().hasConnection;
     ConnectivityService().addListener(_handleConnectivityChange);
+    _networkSubscription = ConnectivityService().onNetworkChanged.listen((_) {
+      if (_recovery != null) _retryRestore();
+    });
     WidgetsBinding.instance.addObserver(this);
     ShareService.instance.pendingFiles.addListener(_handlePendingSharedFiles);
 
@@ -201,16 +210,52 @@ class _AppBootstrapState extends State<AppBootstrap> with WidgetsBindingObserver
       }
       try {
         final session = context.read<SessionProvider>();
-        // Each connection attempt and RPC has its own deadline. Let retries finish before choosing a screen.
-        await session.initialize();
+        await _restoreSession(session);
         await _resolveAutoOpenDesktop(session);
         if (!completer.isCompleted) completer.complete();
       } catch (e) {
         debugPrint('Session initialization failed: $e');
         if (!completer.isCompleted) completer.complete();
       }
-      unawaited(_checkForUpdate());
+      _startUpdateCheck();
     });
+  }
+
+  Future<void> _restoreSession(SessionProvider session) async {
+    while (true) {
+      await session.initialize();
+      if (!session.restoreFailed || !mounted) return;
+      final recovery = Completer<bool>();
+      setState(() => _recovery = recovery);
+      _startUpdateCheck();
+      final retry = await recovery.future;
+      if (!mounted) return;
+      setState(() => _recovery = null);
+      if (!retry) return;
+    }
+  }
+
+  void _retryRestore() {
+    final recovery = _recovery;
+    if (recovery == null) {
+      CloudConnectionManager().interrupt();
+    } else if (!recovery.isCompleted) {
+      recovery.complete(true);
+    }
+  }
+
+  void _useAutomaticProtocol() {
+    unawaited(CloudConnectionManager().setProtocol(CloudProtocol.automatic));
+    if (_recovery != null) {
+      _retryRestore();
+    } else {
+      setState(() {});
+    }
+  }
+
+  void _skipRestore() {
+    final recovery = _recovery;
+    if (recovery != null && !recovery.isCompleted) recovery.complete(false);
   }
 
   // Mirrors the web app: skip the machine picker on launch when a
@@ -242,6 +287,7 @@ class _AppBootstrapState extends State<AppBootstrap> with WidgetsBindingObserver
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     ConnectivityService().removeListener(_handleConnectivityChange);
+    unawaited(_networkSubscription.cancel());
     ShareService.instance.pendingFiles.removeListener(_handlePendingSharedFiles);
     OpenTargets.instance.pending.removeListener(_handleOpenTarget);
     super.dispose();
@@ -278,6 +324,12 @@ class _AppBootstrapState extends State<AppBootstrap> with WidgetsBindingObserver
         ),
       ),
     );
+  }
+
+  void _startUpdateCheck() {
+    if (_updateCheckStarted) return;
+    _updateCheckStarted = true;
+    unawaited(_checkForUpdate());
   }
 
   Future<void> _checkForUpdate() => UpdateService().checkForUpdate(() => scaffoldMessengerKey.currentState);
@@ -365,7 +417,22 @@ class _AppBootstrapState extends State<AppBootstrap> with WidgetsBindingObserver
       future: _initialization,
       builder: (context, snapshot) {
         if (snapshot.connectionState != ConnectionState.done) {
-          return const Scaffold(body: Center(child: _SplashContent()));
+          final protocol = CloudConnectionManager().protocol;
+          return Scaffold(
+            body: Center(
+              child: SingleChildScrollView(
+                child: _SplashContent(
+                  status: LaunchStatus(
+                    failed: _recovery != null,
+                    protocol: protocol,
+                    onRetry: _retryRestore,
+                    onUseAutomatic: _useAutomaticProtocol,
+                    onSignIn: _skipRestore,
+                  ),
+                ),
+              ),
+            ),
+          );
         }
 
         final session = context.watch<SessionProvider>();

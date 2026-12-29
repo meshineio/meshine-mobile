@@ -24,8 +24,14 @@ class CloudConnectionManager {
   @visibleForTesting
   TransportPool get pool => _pool ??= TransportPool();
 
+  @visibleForTesting
+  Future<Session> Function(String url, String realm, ClientConfig config, {TransportPool? pool}) dial = connectSession;
+
   final _sessions = <Session>{};
+  final _interruptions = <Completer<Never>>{};
   int _generation = 0;
+
+  int get generation => _generation;
 
   /// The protocol new sessions use. main() loads the saved one before the app connects.
   CloudProtocol protocol = CloudProtocol.automatic;
@@ -34,7 +40,7 @@ class CloudConnectionManager {
   Future<void> setProtocol(CloudProtocol value) async {
     protocol = value;
     // Not awaited: on a network that dropped the old protocol, a close waits out its timeout.
-    unawaited(close().catchError((Object e) => debugPrint('Closing cloud sessions failed: $e')));
+    interrupt();
     try {
       await value.save();
     } catch (e) {
@@ -45,10 +51,12 @@ class CloudConnectionManager {
   Future<Session> openSession(String realm, ClientConfig config) async {
     final generation = _generation;
     try {
-      final session = await _withRetry(
-        () => connectSession(protocol.apply(DeskconnConfig.routerUrl), realm, config, pool: pool),
+      final connecting = _withRetry(
+        () => dial(protocol.apply(DeskconnConfig.routerUrl), realm, config, pool: pool),
         generation: generation,
       );
+      unawaited(connecting.then((session) => _closeIfStale(session, generation), onError: (_) {}));
+      final session = await untilClosed(connecting);
       if (generation != _generation) {
         await session.close();
         throw StateError('Cloud connection closed during sign-in');
@@ -65,6 +73,26 @@ class CloudConnectionManager {
     }
   }
 
+  Future<T> untilClosed<T>(Future<T> work) async {
+    final interrupted = Completer<Never>();
+    interrupted.future.ignore();
+    _interruptions.add(interrupted);
+    try {
+      return await Future.any<T>([work, interrupted.future]);
+    } finally {
+      _interruptions.remove(interrupted);
+    }
+  }
+
+  Future<void> _closeIfStale(Session session, int generation) async {
+    if (generation == _generation) return;
+    try {
+      await session.close();
+    } catch (e) {
+      debugPrint('Closing a stale cloud session failed: $e');
+    }
+  }
+
   /// Runs [attempt], and again if it fails after [close] ended its session, as on a network change.
   Future<T> retryInterrupted<T>(Future<T> Function() attempt) async {
     while (true) {
@@ -78,6 +106,8 @@ class CloudConnectionManager {
     }
   }
 
+  void interrupt() => unawaited(close().catchError((Object e) => debugPrint('Closing cloud sessions failed: $e')));
+
   /// Has the next session dial a new connection. Open ones keep theirs, which closes with the last.
   ///
   /// A connection may have died unnoticed while the phone slept, and joining it would wait for a
@@ -90,6 +120,10 @@ class CloudConnectionManager {
 
   Future<void> close() async {
     _generation++;
+    for (final interrupted in _interruptions.toList()) {
+      interrupted.completeError(StateError('Cloud connection closed'));
+    }
+    _interruptions.clear();
     final sessions = _sessions.toList();
     _sessions.clear();
     renewConnection();
