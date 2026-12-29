@@ -23,6 +23,7 @@ import 'terminal_sessions_sheet.dart';
 import 'terminal_stream.dart' show TerminalSessionInfo;
 import 'terminal_link_highlighter.dart';
 import 'terminal_links.dart';
+import 'terminal_menu_button.dart';
 import 'terminal_registry.dart';
 import 'terminal_selection_math.dart';
 import 'terminal_theme.dart';
@@ -208,6 +209,35 @@ class _TerminalTabsViewState extends State<TerminalTabsView> {
   bool _sessionsOpen = false;
 
   /// Lists the sessions running on the desktop, to open one in a tab or end it.
+  Future<void> _showTabs() {
+    return showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: DeskconnTerminal.bar,
+      isScrollControlled: true,
+      useSafeArea: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
+      builder: (sheetContext) => ListenableBuilder(
+        listenable: _group,
+        builder: (_, _) => _TabSwitcherSheet(
+          tabs: _group.tabs,
+          activeId: _group.activeId,
+          onSelect: (id) {
+            Navigator.of(sheetContext).pop();
+            _group.selectTab(id);
+          },
+          onClose: (id) {
+            if (_group.tabs.length <= 1) Navigator.of(sheetContext).pop();
+            _group.closeTab(id);
+          },
+          onAdd: () {
+            Navigator.of(sheetContext).pop();
+            _addTab();
+          },
+        ),
+      ),
+    );
+  }
+
   Future<void> _showSessions() async {
     // Tabs still opening could be for a session picked here.
     if (_addingTab) return;
@@ -334,17 +364,6 @@ class _TerminalTabsViewState extends State<TerminalTabsView> {
         color: DeskconnTerminal.background,
         child: Column(
           children: [
-            _TerminalTabBar(
-              group: _group,
-              tabs: tabs,
-              activeId: _group.activeId,
-              addingTab: _addingTab,
-              onSelect: _group.selectTab,
-              onClose: _group.closeTab,
-              onAdd: _addTab,
-              onSessions: _showSessions,
-              onBeforeSwitch: () => _keyboardOpenOnSwitch = View.of(context).viewInsets.bottom > 0,
-            ),
             Expanded(
               child: Stack(
                 fit: StackFit.expand,
@@ -364,192 +383,21 @@ class _TerminalTabsViewState extends State<TerminalTabsView> {
                         onRequestClose: () => _group.closeTab(tab.id),
                       ),
                     ),
+                  Positioned.fill(
+                    child: TerminalMenuButton(
+                      tabCount: tabs.length,
+                      addingTab: _addingTab,
+                      onTabs: _showTabs,
+                      onAdd: _addTab,
+                      onSessions: _showSessions,
+                      onBeforeMenu: () => _keyboardOpenOnSwitch = View.of(context).viewInsets.bottom > 0,
+                    ),
+                  ),
                 ],
               ),
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-class _TerminalTabBar extends StatelessWidget {
-  final TerminalGroup group;
-  final List<TerminalTab> tabs;
-  final String? activeId;
-  final bool addingTab;
-  final void Function(String id) onSelect;
-  final void Function(String id) onClose;
-  final VoidCallback onAdd;
-  final VoidCallback onSessions;
-  final VoidCallback onBeforeSwitch;
-
-  const _TerminalTabBar({
-    required this.group,
-    required this.tabs,
-    required this.activeId,
-    required this.addingTab,
-    required this.onSelect,
-    required this.onClose,
-    required this.onAdd,
-    required this.onSessions,
-    required this.onBeforeSwitch,
-  });
-
-  Future<void> _showSwitcher(BuildContext context) {
-    onBeforeSwitch();
-    return showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: DeskconnTerminal.bar,
-      isScrollControlled: true,
-      useSafeArea: true,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
-      builder: (sheetContext) => ListenableBuilder(
-        listenable: group,
-        builder: (_, _) => _TabSwitcherSheet(
-          tabs: group.tabs,
-          activeId: group.activeId,
-          onSelect: (id) {
-            Navigator.of(sheetContext).pop();
-            onSelect(id);
-          },
-          onClose: (id) {
-            if (group.tabs.length <= 1) Navigator.of(sheetContext).pop();
-            onClose(id);
-          },
-          onAdd: () {
-            Navigator.of(sheetContext).pop();
-            onAdd();
-          },
-        ),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final activeTab = tabs.firstWhere((t) => t.id == activeId, orElse: () => tabs.first);
-    return Container(
-      height: 52,
-      padding: const EdgeInsets.only(left: 4, right: 4),
-      decoration: const BoxDecoration(
-        color: DeskconnTerminal.bar,
-        border: Border(bottom: BorderSide(color: DeskconnTerminal.border, width: 0.5)),
-      ),
-      child: Row(
-        children: [
-          // The title, Close and New tab share the space left of Sessions and Tabs, which stay at
-          // the right edge however wide the screen is.
-          Expanded(
-            child: Row(
-              children: [
-                Flexible(
-                  child: InkWell(
-                    onTap: () => _showSwitcher(context),
-                    borderRadius: BorderRadius.circular(10),
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(10, 6, 4, 6),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            width: 30,
-                            height: 30,
-                            decoration: BoxDecoration(
-                              color: kTerminalAccent.withValues(alpha: 0.14),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: const Icon(Icons.terminal_rounded, size: 17, color: kTerminalAccent),
-                          ),
-                          const SizedBox(width: 10),
-                          Flexible(
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  activeTab.title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    color: DeskconnTerminal.text,
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                const SizedBox(height: 1),
-                                Text(
-                                  activeTab.controller.config.desktopName,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(color: DeskconnTerminal.muted, fontSize: 11.5),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-                IconButton(
-                  onPressed: () {
-                    onBeforeSwitch();
-                    onClose(activeTab.id);
-                  },
-                  tooltip: 'Close tab',
-                  visualDensity: VisualDensity.compact,
-                  icon: const Icon(Icons.close_rounded, size: 18, color: DeskconnTerminal.muted),
-                ),
-                addingTab
-                    ? const SizedBox(
-                        width: 48,
-                        height: 48,
-                        child: Padding(
-                          padding: EdgeInsets.all(15),
-                          child: CircularProgressIndicator(strokeWidth: 2, color: kTerminalAccent),
-                        ),
-                      )
-                    : IconButton(
-                        onPressed: onAdd,
-                        tooltip: 'New tab',
-                        icon: const Icon(Icons.add_rounded, size: 24, color: DeskconnTerminal.text),
-                      ),
-              ],
-            ),
-          ),
-          IconButton(
-            onPressed: () {
-              onBeforeSwitch();
-              onSessions();
-            },
-            tooltip: 'Sessions',
-            icon: const Icon(Icons.history_rounded, size: 22, color: DeskconnTerminal.text),
-          ),
-          IconButton(
-            onPressed: () => _showSwitcher(context),
-            tooltip: 'Tabs',
-            icon: Container(
-              width: 22,
-              height: 22,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(5),
-                border: Border.all(color: DeskconnTerminal.text, width: 1.6),
-              ),
-              child: Text(
-                '${tabs.length}',
-                style: const TextStyle(
-                  color: DeskconnTerminal.text,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  height: 1,
-                ),
-              ),
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -612,7 +460,15 @@ class _TabSwitcherSheet extends StatelessWidget {
                     style: const TextStyle(color: kTerminalAccent, fontSize: 12, fontWeight: FontWeight.w700),
                   ),
                 ),
-                const Spacer(),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    tabs.isEmpty ? '' : tabs.first.controller.config.desktopName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: DeskconnTerminal.muted, fontSize: 13),
+                  ),
+                ),
                 IconButton(
                   onPressed: onAdd,
                   tooltip: 'New tab',

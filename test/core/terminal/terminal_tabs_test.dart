@@ -1,10 +1,12 @@
 import 'package:deskconn_mobile_app/core/background/background_work.dart';
 import 'package:deskconn_mobile_app/core/terminal/terminal_background_service.dart';
 import 'package:deskconn_mobile_app/core/terminal/terminal_controller.dart';
+import 'package:deskconn_mobile_app/core/terminal/terminal_menu_button.dart';
 import 'package:deskconn_mobile_app/core/terminal/terminal_registry.dart';
 import 'package:deskconn_mobile_app/core/terminal/terminal_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:xterm/xterm.dart' show TerminalView, TerminalViewState;
 
 class _FakeTerminalController extends TerminalController {
@@ -83,8 +85,54 @@ void main() {
     return group;
   }
 
+  testWidgets('the terminal has no top bar and the floating button opens tabs, new tab and sessions', (tester) async {
+    await pumpTabs(tester, 'tabs-menu-realm');
+
+    expect(find.byTooltip('Sessions'), findsNothing);
+    expect(find.byTooltip('New tab'), findsNothing);
+    expect(find.text('Desktop'), findsNothing);
+
+    await tester.tap(find.byTooltip('Terminal menu'));
+    await tester.pumpAndSettle();
+    expect(find.text('Tabs (3)'), findsOneWidget);
+    expect(find.text('New tab'), findsOneWidget);
+    expect(find.text('Sessions'), findsOneWidget);
+
+    await tester.tap(find.text('Tabs (3)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Desktop'), findsOneWidget);
+  });
+
+  testWidgets('the floating button snaps to the nearest side and remembers where it was left', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await pumpTabs(tester, 'tabs-drag-realm');
+    final button = find.byTooltip('Terminal menu');
+    final screen = tester.getSize(find.byType(TerminalTabsView));
+    expect(tester.getCenter(button).dx, greaterThan(screen.width / 2));
+
+    await tester.drag(button, Offset(-screen.width * 0.7, 200));
+    await tester.pumpAndSettle();
+
+    expect(tester.getTopLeft(button).dx, TerminalMenuButton.margin);
+    final saved = TerminalMenuButtonPosition.decode(
+      (await SharedPreferences.getInstance()).getString(TerminalMenuButton.prefKey),
+    );
+    expect(saved?.right, isFalse);
+    expect(saved!.y, greaterThan(0));
+  });
+
+  test('the button position survives being saved and read back', () {
+    const position = TerminalMenuButtonPosition(right: false, y: 0.25);
+    expect(TerminalMenuButtonPosition.decode(position.encode()), position);
+    expect(TerminalMenuButtonPosition.decode('x:0.5'), isNull);
+    expect(TerminalMenuButtonPosition.decode('r:2'), const TerminalMenuButtonPosition(right: true, y: 1));
+    expect(TerminalMenuButtonPosition.decode(null), isNull);
+  });
+
   Future<void> switchTo(WidgetTester tester, String title) async {
-    await tester.tap(find.text('3'));
+    await tester.tap(find.byTooltip('Terminal menu'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Tabs (3)'));
     await tester.pumpAndSettle();
     await tester.tap(find.text(title).last);
     await tester.pumpAndSettle();
