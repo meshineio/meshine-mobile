@@ -4,6 +4,8 @@ import 'package:deskconn_mobile_app/core/app_foreground.dart';
 import 'dart:async';
 import 'dart:ui';
 
+import 'package:deskconn_mobile_app/core/constants.dart';
+import 'package:deskconn_mobile_app/core/device/device_identity.dart';
 import 'package:deskconn_mobile_app/core/network/connectivity_service.dart';
 import 'package:deskconn_mobile_app/core/share/share_service.dart';
 import 'package:deskconn_mobile_app/core/terminal/terminal_background_service.dart';
@@ -278,8 +280,9 @@ class _AppBootstrapState extends State<AppBootstrap> {
       }
       try {
         final session = context.read<SessionProvider>();
+        final lastRealm = LastUsedRealmStore.get().catchError((Object _) => null);
         await _restoreSession(session);
-        await _resolveAutoOpenDesktop(session);
+        _resolveAutoOpenDesktop(session, await lastRealm);
         if (!completer.isCompleted) completer.complete();
       } catch (e) {
         debugPrint('Session initialization failed: $e');
@@ -330,17 +333,31 @@ class _AppBootstrapState extends State<AppBootstrap> {
   // previously-used desktop is known, and land directly on it instead.
   // The list stays reachable afterwards via the status pill's "switch
   // machine" action, which forgets this value.
-  Future<void> _resolveAutoOpenDesktop(SessionProvider session) async {
-    if (!session.loggedIn || session.desktops.isEmpty) return;
+  void _resolveAutoOpenDesktop(SessionProvider session, String? lastRealm) {
+    if (!mounted || !session.loggedIn) return;
 
-    final lastRealm = await LastUsedRealmStore.get();
-    if (lastRealm == null) return;
+    Map<String, dynamic>? find(String? realm) =>
+        realm == null ? null : session.desktops.where((d) => d['realm']?.toString() == realm).firstOrNull;
 
-    for (final desktop in session.desktops) {
-      if (desktop['realm']?.toString() == lastRealm) {
-        _autoOpenDesktop = desktop;
-        return;
-      }
+    _autoOpenDesktop = find(lastRealm);
+    final opening = find(OpenTargets.instance.pending.value?.realm) ?? _autoOpenDesktop;
+    if (opening != null) unawaited(_connectAhead(opening['realm'].toString()));
+  }
+
+  Future<void> _connectAhead(String realm) async {
+    bool canConnect() => mounted && AppForeground.instance.isForeground.value && ConnectivityService().hasConnection;
+    if (!canConnect()) return;
+    try {
+      final (authId, privateKey) = await (DeviceIdentity.desktopAuthId(), DeviceIdentity.desktopPrivateKey()).wait;
+      if (authId == null || privateKey == null || !canConnect()) return;
+      await DesktopConnectionManager().acquire(
+        realm: realm,
+        authId: authId,
+        privateKey: privateKey,
+        webRtcEnabled: defaultWebRtcEnabled,
+      );
+    } catch (e) {
+      debugPrint('Connecting ahead failed: $e');
     }
   }
 

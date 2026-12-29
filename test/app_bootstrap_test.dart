@@ -1,9 +1,15 @@
 import 'dart:async';
 
+import 'package:deskconn_mobile_app/core/app_foreground.dart';
+import 'package:deskconn_mobile_app/core/auth/standalone_login.dart';
+import 'package:deskconn_mobile_app/core/background/open_target.dart';
 import 'package:deskconn_mobile_app/core/network/connectivity_service.dart';
+import 'package:deskconn_mobile_app/core/wamp/core_client.dart' hide Invocation;
 import 'package:deskconn_mobile_app/core/wamp/desktop_connection_manager.dart';
 import 'package:deskconn_mobile_app/main.dart';
 import 'package:deskconn_mobile_app/providers/session_provider.dart';
+import 'package:deskconn_mobile_app/providers/theme_provider.dart';
+import 'package:deskconn_mobile_app/screens/desktop_details_screen.dart';
 import 'package:deskconn_mobile_app/screens/desktop_list_screen.dart';
 import 'package:deskconn_mobile_app/screens/restoring_machines_screen.dart';
 import 'package:deskconn_mobile_app/screens/sign_in_screen.dart';
@@ -40,16 +46,42 @@ class _FailingSession extends SessionProvider {
   }
 }
 
-Future<void> _pumpBootstrap(WidgetTester tester, SessionProvider session) async {
-  SharedPreferences.setMockInitialValues({});
+class _Login implements StandaloneLogin {
+  final realms = <String>[];
+
+  @override
+  String get authId => 'id';
+
+  @override
+  String? get privateKey => 'key';
+
+  @override
+  Future<Session> connect(String realm, {bool direct = false}) {
+    realms.add(realm);
+    return Completer<Session>().future;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+Future<void> _pumpBootstrap(
+  WidgetTester tester,
+  SessionProvider session, {
+  Map<String, Object> prefs = const {},
+}) async {
+  SharedPreferences.setMockInitialValues(prefs);
   tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
     const MethodChannel('dev.fluttercommunity.plus/connectivity_status'),
     (_) async => null,
   );
   addTearDown(session.dispose);
   await tester.pumpWidget(
-    ChangeNotifierProvider<SessionProvider>.value(
-      value: session,
+    MultiProvider(
+      providers: [
+        ChangeNotifierProvider<SessionProvider>.value(value: session),
+        ChangeNotifierProvider(create: (_) => ThemeProvider()),
+      ],
       child: MaterialApp(theme: DeskconnTheme.light(), home: const AppBootstrap()),
     ),
   );
@@ -57,6 +89,104 @@ Future<void> _pumpBootstrap(WidgetTester tester, SessionProvider session) async 
 
 void main() {
   setUpAll(DesktopConnectionManager.new);
+
+  group('connecting ahead', () {
+    late _Login login;
+
+    setUp(() => StandaloneLogin.active = login = _Login());
+    tearDown(() {
+      StandaloneLogin.active = null;
+      OpenTargets.instance.pending.value = null;
+    });
+
+    Future<_FailingSession> launch(WidgetTester tester, String lastRealm) async {
+      final session = _FailingSession();
+      await _pumpBootstrap(tester, session, prefs: {'last_used_realm': lastRealm});
+      await tester.idle();
+      expect(login.realms, isEmpty);
+      return session;
+    }
+
+    void signIn(_FailingSession session, String prefix) {
+      session
+        ..loggedIn = true
+        ..desktops = [
+          {'realm': '$prefix.one', 'name': 'Office'},
+          {'realm': '$prefix.two', 'name': 'Laptop'},
+        ];
+      session.finish(failed: false);
+    }
+
+    testWidgets('starts before the desktop screen, which joins the same connection', (tester) async {
+      final session = await launch(tester, 'ahead.one');
+      signIn(session, 'ahead');
+      await tester.idle();
+      expect(login.realms, ['ahead.one']);
+      expect(find.byType(MachinePager), findsNothing);
+
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.byType(MachinePager), findsOneWidget);
+      expect(login.realms, ['ahead.one']);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('goes to a tapped notification\'s machine instead of the last one', (tester) async {
+      final session = await launch(tester, 'target.one');
+      OpenTargets.instance.pending.value = const OpenTarget(realm: 'target.two');
+      signIn(session, 'target');
+      await tester.idle();
+      expect(login.realms, ['target.two']);
+
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(login.realms, ['target.two']);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('waits for the desktop screen when the app left the screen meanwhile', (tester) async {
+      final foreground = AppForeground.instance.isForeground;
+      addTearDown(() {
+        if (!foreground.value) foreground.value = true;
+      });
+      final session = await launch(tester, 'away.one');
+      foreground.value = false;
+      signIn(session, 'away');
+      await tester.idle();
+      expect(login.realms, isEmpty);
+
+      await tester.runAsync(() async => foreground.value = true);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(login.realms, ['away.one']);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('leaves alone a last machine the account no longer has', (tester) async {
+      final session = await launch(tester, 'gone');
+      signIn(session, 'stale');
+      await tester.idle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(login.realms, isEmpty);
+      expect(find.byType(DesktopListScreen), findsOneWidget);
+    });
+
+    testWidgets('does not start when the launch is left for the sign-in screen', (tester) async {
+      final session = await launch(tester, 'left.one');
+      session.desktops = [
+        {'realm': 'left.one', 'name': 'Office'},
+      ];
+      session.finish(failed: true);
+      await tester.pump();
+      await tester.pump();
+      await tester.tap(find.text('Sign in another way'));
+      await tester.pump();
+      await tester.pump();
+      expect(find.byType(SignInScreen), findsOneWidget);
+      expect(login.realms, isEmpty);
+    });
+  });
 
   testWidgets('a slow start offers to try again within seconds', (tester) async {
     final session = _FailingSession();
