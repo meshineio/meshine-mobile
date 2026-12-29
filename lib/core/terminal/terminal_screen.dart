@@ -846,6 +846,7 @@ class _TerminalPaneState extends State<TerminalPane> with WidgetsBindingObserver
                       onSpeak: _onMicKey,
                       speaking: _speech != null,
                       listening: _speech?.listening ?? false,
+                      shown: widget.active,
                     ),
                   ),
                 ],

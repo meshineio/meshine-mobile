@@ -3,9 +3,12 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:xterm/core.dart';
+import 'package:deskconn_mobile_app/core/constants.dart';
+import 'package:deskconn_mobile_app/core/wamp/core_client.dart' show ApplicationError, Session;
 import 'package:deskconn_mobile_app/core/wamp/desktop_connection_manager.dart';
 import 'package:deskconn_mobile_app/core/network/connectivity_service.dart';
 
+import 'key_repeat_limit.dart';
 import 'shell_stream.dart';
 import 'terminal_background_service.dart';
 import 'terminal_session_store.dart';
@@ -86,6 +89,27 @@ class TerminalController {
 
   @visibleForTesting
   void writeOutput(String text) => _write(text);
+
+  KeyRepeatLimit? _repeatLimit;
+
+  void _limitRepeats(Session session, Future<void> Function() written) {
+    Future<void> roundTrip() async {
+      await written();
+      try {
+        await session.call(DeskconnProcedures.deskconndPing);
+      } on ApplicationError {
+        return;
+      }
+    }
+
+    _repeatLimit = KeyRepeatLimit(roundTrip: () => roundTrip().timeout(const Duration(seconds: 5)));
+  }
+
+  void startRepeat() {
+    if (isReady) _repeatLimit?.press();
+  }
+
+  bool takeRepeat() => isReady && (_repeatLimit?.take() ?? false);
 
   void _write(String text) {
     if (_disposed) return;
@@ -233,6 +257,7 @@ class TerminalController {
       return;
     }
     _attachment = attachment;
+    _limitRepeats(connection.session, () => attachment.written);
     if (reattach && attachment.historyGap) {
       // The snapshot clears the screen: what's on it goes to the scrollback first.
       _write('\r\n[Some output while disconnected is no longer kept]\r\n${'\r\n' * terminal.viewHeight}');
@@ -344,6 +369,7 @@ class TerminalController {
       return;
     }
     _shellHandle = handle;
+    _limitRepeats(connection.session, () => handle.written);
     _listenForInput();
     handle.resize(terminal.viewWidth, terminal.viewHeight);
     onStarted?.call();

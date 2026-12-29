@@ -17,7 +17,9 @@ class ShellHandle {
     required void Function(Uint8List bytes) send,
     required void Function(int cols, int rows) resize,
     required Future<void> Function() close,
+    required Future<void> Function() written,
   }) : _send = send,
+       _written = written,
        _resize = resize,
        _close = close;
 
@@ -25,10 +27,12 @@ class ShellHandle {
   final void Function(Uint8List bytes) _send;
   final void Function(int cols, int rows) _resize;
   final Future<void> Function() _close;
+  final Future<void> Function() _written;
 
   void send(Uint8List bytes) => _send(bytes);
   void resize(int cols, int rows) => _resize(cols, rows);
   Future<void> close() => _close();
+  Future<void> get written => _written();
 }
 
 /// Opens a shell with the older protocol, for desktops without persistent terminals: the shell
@@ -87,5 +91,6 @@ Future<ShellHandle> openShell(
     send: (bytes) => wire.send(shellKindData, bytes),
     resize: (c, r) => wire.sendControl({'op': 'size', 'cols': c, 'rows': r}),
     close: closeStream,
+    written: () => wire.written,
   );
 }

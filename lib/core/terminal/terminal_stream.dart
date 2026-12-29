@@ -98,6 +98,8 @@ class TerminalAttachment {
 
   void send(Uint8List bytes) => _wire.send(shellKindData, bytes);
 
+  Future<void> get written => _wire.written;
+
   void resize(int cols, int rows) => _wire.sendControl({'op': 'size', 'cols': cols, 'rows': rows});
 
   /// Ends the attachment, leaving the session running on the desktop.
