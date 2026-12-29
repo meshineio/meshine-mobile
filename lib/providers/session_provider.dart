@@ -494,29 +494,58 @@ class SessionProvider extends ChangeNotifier {
     }
   }
 
-  /// Signs in with [email]'s stored key and loads the account.
-  Future<void> _restoreSignIn(String email) async {
-    // Read on each attempt: an interrupted one may have renewed it.
+  Future<List<Map<String, dynamic>>> _callResourceList(Session s) async {
+    final res = await traceConnection(
+      DeskconnProcedures.resourceList,
+      () => CloudConnectionManager().untilClosed(
+        s.call(DeskconnProcedures.resourceList).timeout(DeskconnConfig.callTimeout),
+      ),
+    );
+    final machines = res.args.isEmpty ? const [] : res.args[0] as List;
+    return machines.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+  }
+
+  Future<List<Map<String, dynamic>>?> _tryCallResourceList(Session s) async {
+    try {
+      return await _callResourceList(s);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _restoreSignIn(String email, int generation) async {
+    final cloud = CloudConnectionManager();
+    final protocol = cloud.protocol;
     final privateKey = await DeviceIdentity.privateKey();
     if (privateKey == null) throw StateError('No stored key');
     final signedIn = await traceConnection('Stored sign-in', () => _signInStored(email, privateKey));
+    var active = signedIn;
     try {
+      final machinesFuture = _tryCallResourceList(signedIn);
       final res = await traceConnection(
         DeskconnProcedures.accountGet,
-        () => CloudConnectionManager().untilClosed(
-          signedIn.call(DeskconnProcedures.accountGet).timeout(DeskconnConfig.callTimeout),
-        ),
+        () => cloud.untilClosed(signedIn.call(DeskconnProcedures.accountGet).timeout(DeskconnConfig.callTimeout)),
       );
       if (res.args.isEmpty) throw Exception("Empty account");
+      final fetchedAccount = Map<String, dynamic>.from(res.args[0] as Map);
+      final fetchedDesktops = await machinesFuture;
 
-      account = Map<String, dynamic>.from(res.args[0] as Map);
+      active = await traceConnection('Principal rotation check', () => _rotatePrincipalIfExpiringSoon(signedIn, email));
+      if (generation != cloud.generation && (identical(active, signedIn) || !active.isConnected())) {
+        throw StateError('Cloud connection closed while loading machines');
+      }
 
-      session = await traceConnection(
-        'Principal rotation check',
-        () => _rotatePrincipalIfExpiringSoon(signedIn, email),
-      );
+      session = active;
+      account = fetchedAccount;
+      if (fetchedDesktops != null) {
+        desktops = fetchedDesktops;
+        error = null;
+        await _saveKnownMachines(active);
+      } else if (protocol == cloud.protocol) {
+        error = "Failed to load desktops";
+      }
     } catch (_) {
-      signedIn.close().catchError((_) {});
+      active.close().catchError((_) {});
       rethrow;
     }
   }
@@ -548,14 +577,7 @@ class SessionProvider extends ChangeNotifier {
           notifyListeners();
           restoring = true;
           final cloud = CloudConnectionManager();
-          await cloud.retryInterrupted(() async {
-            final generation = cloud.generation;
-            await _restoreSignIn(email);
-            await loadDesktops();
-            if (generation != cloud.generation && session?.isConnected() != true) {
-              throw StateError('Cloud connection closed while loading machines');
-            }
-          });
+          await cloud.retryInterrupted(() => _restoreSignIn(email, cloud.generation));
 
           loggedIn = true;
           knownMachines = const [];
@@ -600,14 +622,7 @@ class SessionProvider extends ChangeNotifier {
 
     try {
       final s = await _ensureSession();
-      final res = await traceConnection(
-        DeskconnProcedures.resourceList,
-        () => CloudConnectionManager().untilClosed(
-          s.call(DeskconnProcedures.resourceList).timeout(DeskconnConfig.callTimeout),
-        ),
-      );
-      final machines = res.args.isEmpty ? const [] : res.args[0] as List;
-      desktops = machines.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      desktops = await _callResourceList(s);
       error = null;
       await _saveKnownMachines(s);
     } catch (e) {
