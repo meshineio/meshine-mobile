@@ -95,6 +95,12 @@ class DeskconnErrorMapper {
     return fallback;
   }
 
+  static bool isSignInRejected(Object error) => const {
+    DeskconnErrorUris.authenticationFailed,
+    DeskconnErrorUris.userNotFound,
+    DeskconnErrorUris.userNotAuthorized,
+  }.contains(_uriFor(error));
+
   static String? _uriFor(Object error) {
     if (error is ApplicationError) return error.message;
 

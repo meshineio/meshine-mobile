@@ -117,6 +117,7 @@ class SessionProvider extends ChangeNotifier {
 
   bool _isLoading = false;
   bool loggedIn = false;
+  bool restoreFailed = false;
 
   bool get isLoading => _isLoading;
 
@@ -261,7 +262,9 @@ class SessionProvider extends ChangeNotifier {
     _setLoading(true);
 
     try {
-      final keys = await DeviceIdentity.ensureKeyPair();
+      final keys = await DeviceIdentity.exists()
+          ? await DeviceIdentity.generateKeyPair()
+          : await DeviceIdentity.ensureKeyPair();
       final authSession = _signInSession;
       if (authSession == null || !authSession.isConnected()) {
         throw Exception('Sign-in session expired. Please sign in again.');
@@ -354,6 +357,7 @@ class SessionProvider extends ChangeNotifier {
       session = newSession;
       account = Map<String, dynamic>.from(accountRes.args[0] as Map);
 
+      final replacedKey = await DeviceIdentity.exists() ? await DeviceIdentity.publicKey() : null;
       identitySaveStarted = true;
       await DeviceIdentity.save(
         deviceId: principalId,
@@ -369,6 +373,9 @@ class SessionProvider extends ChangeNotifier {
 
       loggedIn = true;
       notifyListeners();
+      if (replacedKey != null && replacedKey != keys['publicKey']) {
+        unawaited(_deletePrincipal(newSession, replacedKey));
+      }
     } catch (_) {
       if (identitySaveStarted) {
         try {
@@ -376,6 +383,16 @@ class SessionProvider extends ChangeNotifier {
         } catch (_) {}
       }
       rethrow;
+    }
+  }
+
+  Future<void> _deletePrincipal(Session s, String publicKey) async {
+    try {
+      await s
+          .call(DeskconnProcedures.principalDelete, kwargs: {'public_key': publicKey})
+          .timeout(DeskconnConfig.callTimeout);
+    } catch (e) {
+      debugPrint('Deleting the replaced key failed: $e');
     }
   }
 
@@ -388,7 +405,9 @@ class SessionProvider extends ChangeNotifier {
     try {
       final res = await traceConnection(
         DeskconnProcedures.principalList,
-        () => s.call(DeskconnProcedures.principalList).timeout(DeskconnConfig.callTimeout),
+        () => CloudConnectionManager().untilClosed(
+          s.call(DeskconnProcedures.principalList).timeout(DeskconnConfig.callTimeout),
+        ),
       );
       final principals = res.args.isEmpty ? const [] : res.args[0] as List;
       for (final p in principals) {
@@ -422,9 +441,11 @@ class SessionProvider extends ChangeNotifier {
     try {
       final res = await traceConnection(
         DeskconnProcedures.principalRotate,
-        () => s
-            .call(DeskconnProcedures.principalRotate, args: [oldPublicKey, newPublicKey])
-            .timeout(DeskconnConfig.callTimeout),
+        () => CloudConnectionManager().untilClosed(
+          s
+              .call(DeskconnProcedures.principalRotate, args: [oldPublicKey, newPublicKey])
+              .timeout(DeskconnConfig.callTimeout),
+        ),
       );
       reply = res.args.isEmpty ? null : res.args[0] as Map;
     } on ApplicationError catch (e) {
@@ -455,10 +476,16 @@ class SessionProvider extends ChangeNotifier {
   Future<Session> _signInStored(String email, String privateKey) async {
     try {
       return await _signIn(email, privateKey);
-    } catch (e) {
+    } catch (e, st) {
       final pending = await DeviceIdentity.pending();
       if (pending == null) rethrow;
-      final s = await _signIn(email, pending.privateKey);
+      final Session s;
+      try {
+        s = await _signIn(email, pending.privateKey);
+      } catch (_) {
+        if (!DeskconnErrorMapper.isSignInRejected(e)) Error.throwWithStackTrace(e, st);
+        rethrow;
+      }
       await DeviceIdentity.promotePending(expiresAt: await _keyExpiry(s, pending.publicKey));
       return s;
     }
@@ -473,7 +500,9 @@ class SessionProvider extends ChangeNotifier {
     try {
       final res = await traceConnection(
         DeskconnProcedures.accountGet,
-        () => signedIn.call(DeskconnProcedures.accountGet).timeout(DeskconnConfig.callTimeout),
+        () => CloudConnectionManager().untilClosed(
+          signedIn.call(DeskconnProcedures.accountGet).timeout(DeskconnConfig.callTimeout),
+        ),
       );
       if (res.args.isEmpty) throw Exception("Empty account");
 
@@ -490,6 +519,8 @@ class SessionProvider extends ChangeNotifier {
   }
 
   Future<void> initialize() async {
+    restoreFailed = false;
+    var restoring = false;
     _setLoading(true);
 
     try {
@@ -510,9 +541,16 @@ class SessionProvider extends ChangeNotifier {
         final email = await DeviceIdentity.lastEmail();
 
         if (privateKey != null && email != null) {
-          await CloudConnectionManager().retryInterrupted(() => _restoreSignIn(email));
-
-          await loadDesktops();
+          restoring = true;
+          final cloud = CloudConnectionManager();
+          await cloud.retryInterrupted(() async {
+            final generation = cloud.generation;
+            await _restoreSignIn(email);
+            await loadDesktops();
+            if (generation != cloud.generation && session?.isConnected() != true) {
+              throw StateError('Cloud connection closed while loading machines');
+            }
+          });
 
           loggedIn = true;
         } else {
@@ -521,6 +559,7 @@ class SessionProvider extends ChangeNotifier {
       }
     } catch (e) {
       debugPrint('Session restore failed: $e');
+      restoreFailed = restoring && !DeskconnErrorMapper.isSignInRejected(e);
       session?.close().catchError((_) {});
       session = null;
       account = null;
@@ -555,7 +594,9 @@ class SessionProvider extends ChangeNotifier {
       final s = await _ensureSession();
       final res = await traceConnection(
         DeskconnProcedures.resourceList,
-        () => s.call(DeskconnProcedures.resourceList).timeout(DeskconnConfig.callTimeout),
+        () => CloudConnectionManager().untilClosed(
+          s.call(DeskconnProcedures.resourceList).timeout(DeskconnConfig.callTimeout),
+        ),
       );
       final machines = res.args.isEmpty ? const [] : res.args[0] as List;
       desktops = machines.map((e) => Map<String, dynamic>.from(e as Map)).toList();

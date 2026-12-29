@@ -31,8 +31,9 @@ class DeviceIdentity {
     String? expiresAt,
   }) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_deviceIdKey, deviceId);
+    await _secure.write(key: _privateKey, value: privateKey);
     await prefs.setString(_publicKey, publicKey);
+    await prefs.setString(_deviceIdKey, deviceId);
 
     if (email != null) await prefs.setString(_lastEmail, email);
     if (deviceName != null) await prefs.setString(_deviceNameKey, deviceName);
@@ -41,8 +42,6 @@ class DeviceIdentity {
     // The new key's: an earlier key's renewal state doesn't carry over.
     await prefs.remove(_principalCapped);
     await clearPending();
-
-    await _secure.write(key: _privateKey, value: privateKey);
   }
 
   static Future<void> clearPending() async {
@@ -147,14 +146,18 @@ class DeviceIdentity {
       return {'privateKey': privateKey, 'publicKey': publicKey};
     }
 
-    final privateKeyHex = await CryptoSignKeys.generatePrivateKey();
-    final publicKeyHex = await CryptoSignKeys.derivePublicKey(privateKeyHex);
+    final keys = await generateKeyPair();
     final prefs = await SharedPreferences.getInstance();
 
-    await prefs.setString(_publicKey, publicKeyHex);
-    await _secure.write(key: _privateKey, value: privateKeyHex);
+    await prefs.setString(_publicKey, keys['publicKey']!);
+    await _secure.write(key: _privateKey, value: keys['privateKey']!);
 
-    return {'privateKey': privateKeyHex, 'publicKey': publicKeyHex};
+    return keys;
+  }
+
+  static Future<Map<String, String>> generateKeyPair() async {
+    final privateKey = await CryptoSignKeys.generatePrivateKey();
+    return {'privateKey': privateKey, 'publicKey': await CryptoSignKeys.derivePublicKey(privateKey)};
   }
 
   static Future<String?> deviceName() async {
