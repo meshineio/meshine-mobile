@@ -32,6 +32,8 @@ import 'terminal_selection_math.dart';
 import 'terminal_theme.dart';
 import 'toolbar.dart';
 
+const String _fontFamily = 'JetBrains Mono';
+
 void _log(String msg) => debugPrint('[TerminalScreen ${DateTime.now().millisecondsSinceEpoch}] $msg');
 
 class TerminalScreen extends StatelessWidget {
@@ -544,7 +546,7 @@ class _TabSwitcherSheet extends StatelessWidget {
                   style: const TextStyle(
                     color: DeskconnTerminal.muted,
                     fontSize: 8,
-                    fontFamily: 'monospace',
+                    fontFamily: _fontFamily,
                     height: 1.35,
                   ),
                 ),
@@ -894,7 +896,7 @@ class _TerminalPaneState extends State<TerminalPane> with WidgetsBindingObserver
                   autofocus: _autofocus,
                   deleteDetection: defaultTargetPlatform == TargetPlatform.iOS,
                   keyboardType: TextInputType.text,
-                  textStyle: TerminalStyle(fontSize: _fontSize),
+                  textStyle: TerminalStyle(fontSize: _fontSize, fontFamily: _fontFamily),
                 ),
               ),
             ),
@@ -905,7 +907,7 @@ class _TerminalPaneState extends State<TerminalPane> with WidgetsBindingObserver
             painter: TerminalLinkPainter(
               terminal: widget.controller.terminal,
               theme: kTerminalTheme,
-              textStyle: TerminalStyle(fontSize: _fontSize),
+              textStyle: TerminalStyle(fontSize: _fontSize, fontFamily: _fontFamily),
               textScaler: MediaQuery.textScalerOf(context),
               resolveOrigin: _linkOrigin,
               repaint: _linkRepaint,
