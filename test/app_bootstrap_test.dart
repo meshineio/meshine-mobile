@@ -8,6 +8,7 @@ import 'package:deskconn_mobile_app/screens/desktop_list_screen.dart';
 import 'package:deskconn_mobile_app/screens/restoring_machines_screen.dart';
 import 'package:deskconn_mobile_app/screens/sign_in_screen.dart';
 import 'package:deskconn_mobile_app/theme/app_theme.dart';
+import 'package:deskconn_mobile_app/widgets/offline_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -213,6 +214,56 @@ void main() {
     expect(session.attempts, 2);
     session.finish(failed: false);
     await tester.pump();
+  });
+
+  testWidgets('losing connectivity still shows the offline dialog after replacing the launch route', (tester) async {
+    var results = ['wifi'];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('dev.fluttercommunity.plus/connectivity'),
+      (_) async => results,
+    );
+    addTearDown(() async {
+      results = ['wifi'];
+      await ConnectivityService().refresh();
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('dev.fluttercommunity.plus/connectivity'),
+        null,
+      );
+    });
+    await ConnectivityService().refresh();
+
+    final navKey = GlobalKey<NavigatorState>();
+    final session = _SlowSession();
+    addTearDown(session.dispose);
+    await tester.pumpWidget(
+      ChangeNotifierProvider<SessionProvider>.value(
+        value: session,
+        child: MaterialApp(
+          navigatorKey: navKey,
+          theme: DeskconnTheme.light(),
+          builder: (context, child) => AppLifetime(navigatorKey: navKey, child: child ?? const SizedBox.shrink()),
+          home: const AppBootstrap(),
+        ),
+      ),
+    );
+
+    navKey.currentState!.pushAndRemoveUntil(
+      MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('machines'))),
+      (_) => false,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('machines'), findsOneWidget);
+
+    results = ['none'];
+    await ConnectivityService().refresh();
+    await tester.pumpAndSettle();
+    expect(find.byType(OfflineDialog), findsOneWidget);
+
+    results = ['wifi'];
+    await ConnectivityService().refresh();
+    await tester.pumpAndSettle();
+    expect(find.byType(OfflineDialog), findsNothing);
+    session.ready.complete();
   });
 
   testWidgets('startup waits for session restoration beyond a single RPC timeout', (tester) async {

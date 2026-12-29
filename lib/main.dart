@@ -134,7 +134,7 @@ class DeskconnApp extends StatelessWidget {
 
                 return AnnotatedRegion<SystemUiOverlayStyle>(
                   value: DeskconnSystemUi.overlayStyle(brightness),
-                  child: child ?? const SizedBox.shrink(),
+                  child: AppLifetime(navigatorKey: navigatorKey, child: child ?? const SizedBox.shrink()),
                 );
               },
               home: const AppBootstrap(),
@@ -172,6 +172,72 @@ class _SplashContent extends StatelessWidget {
   }
 }
 
+class AppLifetime extends StatefulWidget {
+  const AppLifetime({super.key, required this.navigatorKey, required this.child});
+
+  final GlobalKey<NavigatorState> navigatorKey;
+  final Widget child;
+
+  @override
+  State<AppLifetime> createState() => _AppLifetimeState();
+}
+
+class _AppLifetimeState extends State<AppLifetime> with WidgetsBindingObserver {
+  bool _wasOffline = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _wasOffline = !ConnectivityService().hasConnection;
+    ConnectivityService().addListener(_handleConnectivityChange);
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    ConnectivityService().removeListener(_handleConnectivityChange);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    unawaited(ConnectivityService().refresh());
+    unawaited(DesktopConnectionManager().verifyConnections());
+  }
+
+  void _handleConnectivityChange() {
+    final hasConnection = ConnectivityService().hasConnection;
+    if (!hasConnection && !_wasOffline) {
+      _showOfflineDialog();
+    } else if (hasConnection && _wasOffline && mounted) {
+      final session = context.read<SessionProvider>();
+      if (session.loggedIn) unawaited(session.loadDesktops());
+    }
+    _wasOffline = !hasConnection;
+  }
+
+  void _showOfflineDialog() {
+    final ctx = widget.navigatorKey.currentContext;
+    if (ctx == null) return;
+    unawaited(
+      showDialog<void>(
+        context: ctx,
+        barrierDismissible: false,
+        builder: (_) => OfflineDialog(
+          connectivity: ConnectivityService(),
+          isOnline: () => ConnectivityService().hasConnection,
+          recheck: ConnectivityService().refresh,
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
 class AppBootstrap extends StatefulWidget {
   const AppBootstrap({super.key});
 
@@ -179,9 +245,8 @@ class AppBootstrap extends StatefulWidget {
   State<AppBootstrap> createState() => _AppBootstrapState();
 }
 
-class _AppBootstrapState extends State<AppBootstrap> with WidgetsBindingObserver {
+class _AppBootstrapState extends State<AppBootstrap> {
   late final Future<void> _initialization;
-  bool _wasOffline = false;
   Map<String, String>? _desktopNames;
   bool _handlingSharedFiles = false;
   Map<String, dynamic>? _autoOpenDesktop;
@@ -196,12 +261,9 @@ class _AppBootstrapState extends State<AppBootstrap> with WidgetsBindingObserver
   @override
   void initState() {
     super.initState();
-    _wasOffline = !ConnectivityService().hasConnection;
-    ConnectivityService().addListener(_handleConnectivityChange);
     _networkSubscription = ConnectivityService().onNetworkChanged.listen((_) {
       if (_recovery != null) _retryRestore();
     });
-    WidgetsBinding.instance.addObserver(this);
     _previewTimer = Timer(_previewAfter, () => setState(() => _previewReady = true));
     ShareService.instance.pendingFiles.addListener(_handlePendingSharedFiles);
 
@@ -283,54 +345,12 @@ class _AppBootstrapState extends State<AppBootstrap> with WidgetsBindingObserver
   }
 
   @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed) return;
-    unawaited(ConnectivityService().refresh());
-    unawaited(DesktopConnectionManager().verifyConnections());
-  }
-
-  @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
     _previewTimer?.cancel();
-    ConnectivityService().removeListener(_handleConnectivityChange);
     unawaited(_networkSubscription.cancel());
     ShareService.instance.pendingFiles.removeListener(_handlePendingSharedFiles);
     OpenTargets.instance.pending.removeListener(_handleOpenTarget);
     super.dispose();
-  }
-
-  // Nothing previously told the user the device had no connectivity at all,
-  // let alone offered a way to fix it, and nothing refreshed after a drop —
-  // the user had to manually pull-to-refresh or reopen a screen. This shows
-  // a dialog (with a shortcut to Wi-Fi settings) on loss, and on restore
-  // re-triggers desktop list loading, which itself reconnects the account
-  // session (see SessionProvider._ensureSession).
-  void _handleConnectivityChange() {
-    final hasConnection = ConnectivityService().hasConnection;
-    if (!hasConnection && !_wasOffline) {
-      _showOfflineDialog();
-    } else if (hasConnection && _wasOffline && mounted) {
-      final session = context.read<SessionProvider>();
-      if (session.loggedIn) unawaited(session.loadDesktops());
-    }
-    _wasOffline = !hasConnection;
-  }
-
-  void _showOfflineDialog() {
-    final ctx = navigatorKey.currentContext;
-    if (ctx == null) return;
-    unawaited(
-      showDialog<void>(
-        context: ctx,
-        barrierDismissible: false,
-        builder: (_) => OfflineDialog(
-          connectivity: ConnectivityService(),
-          isOnline: () => ConnectivityService().hasConnection,
-          recheck: ConnectivityService().refresh,
-        ),
-      ),
-    );
   }
 
   void _startUpdateCheck() {
