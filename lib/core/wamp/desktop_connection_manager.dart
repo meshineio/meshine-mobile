@@ -24,7 +24,9 @@ class DesktopConnection {
   final web_rtc.WebRTCSession? webRtcSession;
 
   /// Whether this connection asked for a direct path, and so has one to follow.
-  final bool negotiatesDirect;
+  bool negotiatesDirect;
+  StreamSubscription<ConnectionPath>? _paths;
+  Timer? _pathRetry;
   bool isAgentOnline = false;
 
   FileExplorerController? explorerController;
@@ -40,6 +42,8 @@ class DesktopConnection {
   DesktopConnection({required this.session, required this.isP2P, this.webRtcSession, this.negotiatesDirect = false});
 
   Future<void> dispose() async {
+    _pathRetry?.cancel();
+    _paths?.cancel().ignore();
     try {
       await session.close();
     } catch (_) {}
@@ -82,7 +86,6 @@ class DesktopConnectionManager {
   factory DesktopConnectionManager() => _instance;
   DesktopConnectionManager._() {
     ConnectivityService().onNetworkChanged.listen((_) {
-      _wakeDirectPolls();
       _handleNetworkChanged();
     });
     ConnectivityService().onConnectivityProbe.listen((_) => unawaited(_runHeartbeat()));
@@ -91,7 +94,6 @@ class DesktopConnectionManager {
       // Back on screen: the next heartbeat comes at the quick pace, if not sooner already. The
       // app checks its sessions on resuming anyway (see verifyConnections).
       _scheduleHeartbeat(notLaterThan: heartbeatInterval(foreground: true));
-      _wakeDirectPolls();
     });
     _scheduleHeartbeat();
   }
@@ -330,7 +332,9 @@ class DesktopConnectionManager {
     final pending = _pendingConnections[pendingKey];
     if (pending != null) {
       _log('join pending connect realm=$realm webrtc=$webRtcEnabled');
-      return pending;
+      final connection = await pending;
+      if (webRtcEnabled) _enableDirect(realm, connection);
+      return connection;
     }
 
     final future = _connectInternal(realm: realm, authId: authId, webRtcEnabled: webRtcEnabled, privateKey: privateKey);
@@ -357,9 +361,8 @@ class DesktopConnectionManager {
     final existing = _connections[key];
     if (existing != null) {
       try {
-        // A live session is shared, even a hub-only one a caller now wants direct: closing it would
-        // end what other screens have open on it. It is replaced on its next reconnect.
         if (existing.session.isConnected()) {
+          if (webRtcEnabled) _enableDirect(realm, existing);
           _log('reuse realm=$realm p2p=${existing.isP2P}');
           return existing;
         }
@@ -395,8 +398,8 @@ class DesktopConnectionManager {
     } else {
       unawaited(ensureAgentOnline(connection).catchError((_) {}));
     }
-    // Polled only once cached: the poll stops as soon as its connection is no longer the realm's.
-    if (connection.negotiatesDirect) unawaited(followDirectPath(realm, connection));
+    // Join the automatic start so a failure also clears the retry guard.
+    if (connection.negotiatesDirect) _startDirect(realm, connection);
 
     return connection;
   }
@@ -561,87 +564,51 @@ class DesktopConnectionManager {
     }
   }
 
-  static const _directPollInterval = Duration(seconds: 2);
-  static const _directUnsupportedRecheck = Duration(seconds: 30);
-
-  Completer<void> _directWake = Completer();
-
-  /// Has every direct-path poll check again now: after a network change, a return to the screen,
-  /// or a connection ending, whose poll then stops.
-  void _wakeDirectPolls() {
-    final wake = _directWake;
-    _directWake = Completer();
-    wake.complete();
+  void _enableDirect(String realm, DesktopConnection connection) {
+    if (connection.negotiatesDirect || _connections['session:$realm'] != connection) return;
+    _startDirect(realm, connection);
   }
 
-  /// Waits [_directPollInterval], or less if woken. While the app is in the background it waits
-  /// on until the app is back on screen, as nobody sees the path there, unless [connection] has
-  /// ended meanwhile.
-  Future<void> _nextDirectPoll(String key, DesktopConnection connection) async {
-    await Future.any([Future<void>.delayed(_directPollInterval), _directWake.future]);
-    while (!AppForeground.instance.isForeground.value &&
-        _connections[key] == connection &&
-        connection.session.isConnected()) {
-      await _directWake.future;
-    }
+  void _startDirect(String realm, DesktopConnection connection) {
+    connection.negotiatesDirect = true;
+    followDirectPath(realm, connection);
+    unawaited(
+      Future.sync(connection.session.enableDirect).catchError((Object error) {
+        connection.negotiatesDirect = false;
+        _log('direct negotiation failed realm=$realm error=$error');
+      }),
+    );
   }
 
-  /// Follows the managed direct path while the hub session stays usable, so the
-  /// P2P indicator reflects the path new calls actually take.
   @visibleForTesting
-  Future<void> followDirectPath(String realm, DesktopConnection connection) async {
-    final key = 'session:$realm';
-    var wasDirect = false;
-    DateTime? unsupportedSince;
-    try {
-      while (connection.session.isConnected()) {
-        // A released connection owns nothing: stop instead of reporting for its realm.
-        if (_connections[key] != connection) return;
-        final ConnectionPath path;
-        try {
-          path = await connection.session.path().timeout(_directPollInterval);
-        } catch (e) {
-          // One failed poll is not the end of the path: try again while the session lives.
-          _log('direct poll failed realm=$realm error=$e');
-          await _nextDirectPoll(key, connection);
-          continue;
-        }
-        if (_connections[key] != connection) return;
-        final direct = path == ConnectionPath.direct;
-        if (direct && !wasDirect) {
-          _log('direct path up realm=$realm');
-        } else if (!direct && wasDirect) {
-          _log('direct path down realm=$realm path=$path');
-        }
-        connection.isP2P = direct;
-        _setDirect(realm, direct);
-        wasDirect = direct;
-
-        // The desktop may only be restarting, and the peer keeps retrying: keep following the
-        // path, and ask again why direct failed only now and then.
-        final now = DateTime.now();
-        if (!direct && (unsupportedSince == null || now.difference(unsupportedSince) >= _directUnsupportedRecheck)) {
-          final error = await connection.session
-              .directError()
-              .timeout(_directPollInterval)
-              .catchError((Object _) => null);
-          if (isDirectUnsupported(error)) {
-            if (unsupportedSince == null) _log('direct unsupported for now realm=$realm');
-            unsupportedSince = now;
-          } else {
-            unsupportedSince = null;
-          }
-        }
-        await _nextDirectPoll(key, connection);
-      }
-    } catch (e) {
-      _log('direct poll failed realm=$realm error=$e');
-    } finally {
-      if (_connections[key] == connection) {
-        connection.isP2P = false;
-        _setDirect(realm, false);
-      }
+  void followDirectPath(String realm, DesktopConnection connection) {
+    void update(ConnectionPath path) {
+      if (_connections['session:$realm'] != connection) return;
+      final direct = path == ConnectionPath.direct;
+      if (connection.isP2P != direct) _log('path changed realm=$realm path=$path');
+      connection.isP2P = direct;
+      _setDirect(realm, direct);
     }
+
+    var failed = false;
+    connection._paths ??= connection.session.pathChanges.listen(
+      update,
+      onError: (Object error) {
+        failed = true;
+        _log('path updates failed realm=$realm error=$error');
+      },
+      onDone: () {
+        connection._paths = null;
+        update(ConnectionPath.closed);
+        if (!failed || _connections['session:$realm'] != connection || !connection.session.isConnected()) return;
+        connection._pathRetry?.cancel();
+        connection._pathRetry = Timer(const Duration(seconds: 1), () {
+          if (_connections['session:$realm'] == connection && connection.session.isConnected()) {
+            followDirectPath(realm, connection);
+          }
+        });
+      },
+    );
   }
 
   void _setDirect(String realm, bool direct) {
@@ -649,9 +616,6 @@ class DesktopConnectionManager {
     if (current.contains(realm) == direct) return;
     directRealms.value = direct ? {...current, realm} : ({...current}..remove(realm));
   }
-
-  /// Whether a direct failure means this desktop never supports direct paths.
-  static bool isDirectUnsupported(String? error) => error != null && error.contains('no_such_procedure');
 
   Future<void> verifyConnections() => _runHeartbeat(strict: true);
 
@@ -858,7 +822,6 @@ class DesktopConnectionManager {
     if (_connections[key] != connection) return;
     _connections.remove(key);
     _publishActive();
-    _wakeDirectPolls();
     final realm = key.startsWith('session:') ? key.substring('session:'.length) : key;
     _log('$reason realm=$realm p2p=${connection.isP2P} active=${_connections.length}');
     _setAgentOnline(connection, false);
@@ -887,7 +850,6 @@ class DesktopConnectionManager {
     final connection = _connections.remove(key);
     _publishActive();
     if (connection != null) {
-      _wakeDirectPolls();
       _log('release realm=$realm p2p=${connection.isP2P} remaining=${_connections.length}');
       _setAgentOnline(connection, false);
       final hadDirect = connection.webRtcSession != null || connection.negotiatesDirect;

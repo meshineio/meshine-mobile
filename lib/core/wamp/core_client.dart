@@ -32,6 +32,10 @@ class Session {
   /// The path new calls use: the hub until a direct path is up, and again when it drops.
   Future<core.ConnectionPath> path() => native.path();
 
+  Stream<core.ConnectionPath> get pathChanges => native.pathChanges;
+
+  Future<void> enableDirect() => native.enableDirect();
+
   /// Why the last direct negotiation failed, cleared once one succeeds.
   Future<String?> directError() => native.directError();
 
