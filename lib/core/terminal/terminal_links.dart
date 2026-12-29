@@ -4,7 +4,12 @@ import 'package:xterm/core.dart';
 class TerminalLinks {
   TerminalLinks._();
 
-  static final RegExp _pattern = RegExp(r'(?:https?://|ftp://|www\.)[^\s<>"`\[\]{}|\\^]+', caseSensitive: false);
+  // Brackets end a link, except around an IPv6 host such as `http://[::]:8000/`, which Python's
+  // http.server prints.
+  static final RegExp _pattern = RegExp(
+    r'(?:https?://\[[0-9a-f:.]+\][^\s<>"`\[\]{}|\\^]*|(?:https?://|ftp://|www\.)[^\s<>"`\[\]{}|\\^]+)',
+    caseSensitive: false,
+  );
 
   static const String _trailing = '.,;:!?)]}\'"';
 

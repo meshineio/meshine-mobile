@@ -1,6 +1,7 @@
 import 'package:deskconn_mobile_app/core/background/background_work.dart';
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -15,12 +16,23 @@ enum PortForwardDirection { local, remote }
 enum PortForwardStatus { stopped, starting, active, failed }
 
 class PortForwardRule {
-  PortForwardRule({required this.id, required this.direction, required this.localPort, required this.remotePort});
+  PortForwardRule({
+    required this.id,
+    required this.direction,
+    required this.localPort,
+    required this.remotePort,
+    this.temporary = false,
+  });
 
   final String id;
   final PortForwardDirection direction;
   final int localPort;
   final int remotePort;
+
+  /// Opened for a link tapped in a terminal: not saved, and removed once every terminal that
+  /// opened it has closed.
+  final bool temporary;
+  final Set<Object> _owners = {};
 
   PortForwardStatus status = PortForwardStatus.stopped;
   String? error;
@@ -46,6 +58,15 @@ class PortForwardRule {
     );
     return PortForwardRule(id: id, direction: direction, localPort: localPort, remotePort: remotePort);
   }
+}
+
+class PortForwardLinkException implements Exception {
+  final String message;
+
+  const PortForwardLinkException(this.message);
+
+  @override
+  String toString() => message;
 }
 
 class PortForwardController extends ChangeNotifier {
@@ -114,7 +135,10 @@ class PortForwardController extends ChangeNotifier {
 
   Future<void> _persist() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList(_prefsKey, _rules.map((rule) => jsonEncode(rule.toJson())).toList());
+    await prefs.setStringList(
+      _prefsKey,
+      _rules.where((rule) => !rule.temporary).map((rule) => jsonEncode(rule.toJson())).toList(),
+    );
   }
 
   bool hasRule(PortForwardDirection direction, int localPort, int remotePort) {
@@ -136,6 +160,98 @@ class PortForwardController extends ChangeNotifier {
     notifyListeners();
     await _persist();
     return rule;
+  }
+
+  final Map<int, Future<int>> _linkForwards = {};
+
+  /// Forwards [remotePort] for a link tapped in a terminal, and returns the port on this device to
+  /// open. A running forward to that port is reused. Otherwise a temporary one is started, on the
+  /// same port if it's free, since sign-in redirects often depend on it. [owner] is the terminal:
+  /// pass it to [releaseLinkForwards] when that terminal closes.
+  Future<int> forwardForLink(int remotePort, DesktopSessionLaunchConfig config, {required Object owner}) async {
+    await load();
+    // A link forward still starting hasn't been checked yet, so wait for it rather than reuse it.
+    final pending = _linkForwards[remotePort];
+    if (pending != null) {
+      final localPort = await pending;
+      _rules.where((r) => r.temporary && r.localPort == localPort).firstOrNull?._owners.add(owner);
+      return localPort;
+    }
+    final running = _rules
+        .where(
+          (r) =>
+              r.direction == PortForwardDirection.local &&
+              r.remotePort == remotePort &&
+              r.status == PortForwardStatus.active,
+        )
+        .firstOrNull;
+    if (running != null) {
+      if (running.temporary) running._owners.add(owner);
+      return running.localPort;
+    }
+    final started = _startLinkForward(remotePort, config, owner);
+    _linkForwards[remotePort] = started;
+    try {
+      return await started;
+    } finally {
+      _linkForwards.remove(remotePort);
+    }
+  }
+
+  Future<int> _startLinkForward(int remotePort, DesktopSessionLaunchConfig config, Object owner) async {
+    final rule = PortForwardRule(
+      id: 'link${_nextId++}-${DateTime.now().microsecondsSinceEpoch}',
+      direction: PortForwardDirection.local,
+      localPort: await _freeLocalPort(remotePort),
+      remotePort: remotePort,
+      temporary: true,
+    ).._owners.add(owner);
+    _rules.add(rule);
+    await start(rule, config);
+    try {
+      final forward = _forwards[rule.id];
+      if (forward == null) throw PortForwardLinkException(rule.error ?? 'Could not forward port $remotePort.');
+      await forward.probe();
+    } catch (e) {
+      await remove(rule);
+      if (e is PortForwardLinkException) rethrow;
+      throw PortForwardLinkException(linkError(remotePort, e));
+    }
+    return rule.localPort;
+  }
+
+  /// Stops the forwards [owner] opened for links, unless another terminal still uses them.
+  Future<void> releaseLinkForwards(Object owner) async {
+    for (final rule in _rules.where((r) => r.temporary && r._owners.remove(owner)).toList()) {
+      if (rule._owners.isEmpty) await remove(rule);
+    }
+  }
+
+  /// [preferred] if nothing on this device uses it, otherwise any free port.
+  static Future<int> _freeLocalPort(int preferred) async {
+    for (final port in [preferred, 0]) {
+      try {
+        final probe = await ServerSocket.bind(InternetAddress.loopbackIPv4, port);
+        final free = probe.port;
+        await probe.close();
+        return free;
+      } on SocketException {
+        continue;
+      }
+    }
+    throw const PortForwardLinkException('No free port on this device.');
+  }
+
+  static String linkError(int remotePort, Object error) {
+    final text = _friendlyError(error);
+    final lower = text.toLowerCase();
+    if (lower.contains('refused')) return 'Nothing is listening on port $remotePort on the machine.';
+    // The machine refuses with "ports is disabled on this machine", or, with the feature off,
+    // doesn't register the stream's procedure at all.
+    if (lower.contains('disabled on this machine') || lower.contains('no_such_procedure')) {
+      return 'Port forwarding is turned off on the machine. Turn it on there with `desk setup`.';
+    }
+    return 'Could not open port $remotePort: $text';
   }
 
   Future<void> remove(PortForwardRule rule) async {
@@ -230,7 +346,7 @@ class PortForwardController extends ChangeNotifier {
     notifyListeners();
   }
 
-  String _friendlyError(Object error) {
+  static String _friendlyError(Object error) {
     final text = error.toString();
     if (error is TimeoutException) return 'Timed out talking to the desktop.';
     return text.replaceFirst(RegExp(r'^(Exception|SocketException): '), '');

@@ -16,6 +16,8 @@ import 'package:xterm/core.dart';
 import 'package:xterm/ui.dart' hide TerminalController;
 import 'package:xterm/ui.dart' as xterm show SelectionMode, TerminalController;
 
+import 'package:deskconn_mobile_app/core/port_forward/localhost_link.dart';
+import 'package:deskconn_mobile_app/core/port_forward/port_forward_controller.dart';
 import 'terminal_controller.dart';
 import 'terminal_launcher.dart';
 import 'terminal_session_store.dart';
@@ -1224,9 +1226,46 @@ class _TerminalPaneState extends State<TerminalPane> with WidgetsBindingObserver
   }
 
   void _openLink(String link) {
+    final localhost = LocalhostLink.parse(link);
+    if (localhost != null) {
+      unawaited(_openLocalhostLink(localhost));
+      return;
+    }
     final uri = Uri.tryParse(link.contains('://') ? link : 'https://$link');
     if (uri == null) return;
     unawaited(launchUrl(uri, mode: LaunchMode.externalApplication));
+  }
+
+  bool _releasesLinkForwards = false;
+
+  /// Opens a server on the machine, such as a dev server's `localhost:3000`, through a port
+  /// forward that stops when this terminal closes.
+  Future<void> _openLocalhostLink(LocalhostLink link) async {
+    final terminal = widget.controller;
+    final ports = PortForwardController.forRealm(terminal.config.realm);
+    if (!_releasesLinkForwards) {
+      _releasesLinkForwards = true;
+      terminal.addExitListener(() => unawaited(ports.releaseLinkForwards(terminal)));
+    }
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    messenger?.showSnackBar(SnackBar(content: Text('Opening port ${link.port} from ${terminal.config.desktopName}…')));
+    try {
+      final localPort = await ports.forwardForLink(link.port, terminal.config, owner: terminal);
+      messenger?.hideCurrentSnackBar();
+      // The terminal closed while the forward was starting, so its exit listener has already run.
+      if (terminal.isClosed) {
+        await ports.releaseLinkForwards(terminal);
+        return;
+      }
+      // iOS pauses the app behind Safari, which would cut the forward, so the page opens inside it.
+      final mode = defaultTargetPlatform == TargetPlatform.iOS
+          ? LaunchMode.inAppBrowserView
+          : LaunchMode.externalApplication;
+      await launchUrl(link.pageAt(localPort), mode: mode);
+    } catch (e) {
+      messenger?.hideCurrentSnackBar();
+      messenger?.showSnackBar(SnackBar(content: Text(e is PortForwardLinkException ? e.message : '$e')));
+    }
   }
 }
 

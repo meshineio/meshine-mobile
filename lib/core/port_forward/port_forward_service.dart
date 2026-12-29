@@ -54,6 +54,42 @@ class PortForwardSession {
     return forward;
   }
 
+  /// Asks the desktop to connect to [remotePort] once and hangs up, so that a forward opened for
+  /// a link can say at once when nothing is listening there.
+  Future<void> probe() async {
+    final channel = await PortChannel.open(_session, portForwardChannelLabel);
+    final ack = Completer<void>();
+    final events = channel.events.listen(
+      (envelope) {
+        if (envelope.kind != portMsgControl || ack.isCompleted) return;
+        try {
+          final message = jsonDecode(utf8.decode(envelope.data)) as Map<String, dynamic>;
+          final error = message['error'] as String?;
+          if (error != null && error.isNotEmpty) {
+            ack.completeError(PortStreamException(error));
+          } else {
+            ack.complete();
+          }
+        } catch (e) {
+          ack.completeError(e);
+        }
+      },
+      onError: (Object e) {
+        if (!ack.isCompleted) ack.completeError(e);
+      },
+      onDone: () {
+        if (!ack.isCompleted) ack.completeError(PortStreamException('desktop closed the port forward channel'));
+      },
+    );
+    try {
+      await channel.sendControl({'port': '$remotePort'});
+      await ack.future.timeout(portRequestTimeout);
+    } finally {
+      await events.cancel();
+      await channel.close();
+    }
+  }
+
   Future<void> _accept(Socket socket) async {
     _log('accepted local connection on port $localPort, opening channel to remote $remotePort');
     if (_stopped) {

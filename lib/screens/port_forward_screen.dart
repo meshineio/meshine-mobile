@@ -98,6 +98,11 @@ class _PortForwardViewState extends State<PortForwardView> {
   }
 
   String _statusLabel(PortForwardRule rule) {
+    final status = _status(rule);
+    return rule.temporary ? '$status · Opened from a terminal link' : status;
+  }
+
+  String _status(PortForwardRule rule) {
     return switch (rule.status) {
       PortForwardStatus.stopped => 'Stopped',
       PortForwardStatus.starting => 'Starting…',
