@@ -3,6 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:deskconn_mobile_app/core/auth/standalone_login.dart';
 import 'package:deskconn_mobile_app/core/device/cryptosign_keys.dart';
+import 'package:deskconn_mobile_app/core/wamp/machine_list_store.dart';
 
 class DeviceIdentity {
   static const _deviceIdKey = 'device_id';
@@ -188,6 +189,7 @@ class DeviceIdentity {
   }
 
   static Future<void> clear() async {
+    await MachineListStore.clear();
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_deviceIdKey);
     await prefs.remove(_publicKey);

@@ -1,8 +1,11 @@
 import 'dart:async';
 
 import 'package:deskconn_mobile_app/core/network/connectivity_service.dart';
+import 'package:deskconn_mobile_app/core/wamp/desktop_connection_manager.dart';
 import 'package:deskconn_mobile_app/main.dart';
 import 'package:deskconn_mobile_app/providers/session_provider.dart';
+import 'package:deskconn_mobile_app/screens/desktop_list_screen.dart';
+import 'package:deskconn_mobile_app/screens/restoring_machines_screen.dart';
 import 'package:deskconn_mobile_app/screens/sign_in_screen.dart';
 import 'package:deskconn_mobile_app/theme/app_theme.dart';
 import 'package:flutter/material.dart';
@@ -52,6 +55,8 @@ Future<void> _pumpBootstrap(WidgetTester tester, SessionProvider session) async 
 }
 
 void main() {
+  setUpAll(DesktopConnectionManager.new);
+
   testWidgets('a slow start offers to try again within seconds', (tester) async {
     final session = _FailingSession();
     await _pumpBootstrap(tester, session);
@@ -68,6 +73,93 @@ void main() {
     expect(session.attempts, 1);
     session.finish(failed: false);
     await tester.pump();
+  });
+
+  testWidgets('a slow start shows the known machines, which cannot be opened yet', (tester) async {
+    final session = _FailingSession()
+      ..knownMachines = [
+        {'realm': 'one', 'name': 'Office'},
+        {'realm': 'two', 'name': 'Laptop'},
+      ];
+    await _pumpBootstrap(tester, session);
+    expect(find.text('Office'), findsNothing);
+
+    await tester.pump(const Duration(milliseconds: 1100));
+    expect(find.text('Office'), findsOneWidget);
+    expect(find.text('Laptop'), findsOneWidget);
+    expect(find.text('Connecting…'), findsOneWidget);
+    expect(find.byTooltip('Connecting…'), findsNWidgets(2));
+    final taps = tester.widgetList<InkWell>(find.descendant(of: find.byType(GridView), matching: find.byType(InkWell)));
+    expect(taps, isNotEmpty);
+    expect(taps.every((ink) => ink.onTap == null && ink.onLongPress == null), isTrue);
+
+    await tester.pump(const Duration(seconds: 4));
+    expect(find.text('Try again'), findsOneWidget);
+
+    session.finish(failed: true);
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Office'), findsOneWidget);
+    expect(find.byTooltip('Offline'), findsNWidgets(2));
+    expect(find.textContaining('You are still signed in'), findsOneWidget);
+
+    await tester.tap(find.text('Sign in another way'));
+    await tester.pump();
+    await tester.pump();
+    expect(find.byType(SignInScreen), findsOneWidget);
+    expect(find.text('Office'), findsNothing);
+  });
+
+  testWidgets('a list that failed to load is not shown as having no machines', (tester) async {
+    final session = _FailingSession();
+    await _pumpBootstrap(tester, session);
+    session
+      ..loggedIn = true
+      ..error = 'Failed to load desktops';
+    session.finish(failed: false);
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(find.byType(DesktopListScreen), findsOneWidget);
+    expect(find.text('Could not load your machines'), findsOneWidget);
+    expect(find.text('No desktop attached yet'), findsNothing);
+  });
+
+  testWidgets('the recovery actions stay reachable on a short screen with large text', (tester) async {
+    tester.view.physicalSize = const Size(360, 380);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final session = _FailingSession()
+      ..knownMachines = [
+        {'realm': 'one', 'name': 'Office'},
+      ];
+    await _pumpBootstrap(tester, session);
+    session.finish(failed: true);
+    await tester.pump();
+    await tester.pump();
+    expect(find.byType(RestoringMachinesScreen), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.ensureVisible(find.text('Sign in another way'));
+    await tester.pump();
+    await tester.tap(find.text('Sign in another way'));
+    await tester.pump();
+    await tester.pump();
+    expect(find.byType(RestoringMachinesScreen), findsNothing);
+    tester.takeException();
+  });
+
+  testWidgets('a first start without known machines keeps the splash', (tester) async {
+    final session = _FailingSession();
+    await _pumpBootstrap(tester, session);
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.byType(RestoringMachinesScreen), findsNothing);
+    session.finish(failed: false);
+    await tester.pump();
+    await tester.pump();
+    expect(find.byType(SignInScreen), findsOneWidget);
   });
 
   testWidgets('a failed start can be retried, or left for the sign-in screen', (tester) async {

@@ -13,6 +13,7 @@ import 'package:deskconn_mobile_app/core/operation_result.dart';
 import 'package:deskconn_mobile_app/core/wamp/desktop_connection_manager.dart';
 import 'package:deskconn_mobile_app/core/wamp/cloud_connection_manager.dart';
 import 'package:deskconn_mobile_app/core/wamp/cloud_protocol.dart';
+import 'package:deskconn_mobile_app/core/wamp/machine_list_store.dart';
 import 'package:deskconn_mobile_app/core/wamp/wamp_client.dart';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/material.dart';
@@ -132,6 +133,7 @@ class SessionProvider extends ChangeNotifier {
   }
 
   List<Map<String, dynamic>> desktops = [];
+  List<Map<String, dynamic>> knownMachines = const [];
   bool desktopsLoading = false;
 
   StandaloneLogin? get standalone => StandaloneLogin.active;
@@ -369,6 +371,7 @@ class SessionProvider extends ChangeNotifier {
         expiresAt: principal['expires_at']?.toString(),
       );
 
+      await MachineListStore.clear();
       await loadDesktops();
 
       loggedIn = true;
@@ -541,6 +544,8 @@ class SessionProvider extends ChangeNotifier {
         final email = await DeviceIdentity.lastEmail();
 
         if (privateKey != null && email != null) {
+          knownMachines = await MachineListStore.load(email);
+          notifyListeners();
           restoring = true;
           final cloud = CloudConnectionManager();
           await cloud.retryInterrupted(() async {
@@ -553,6 +558,7 @@ class SessionProvider extends ChangeNotifier {
           });
 
           loggedIn = true;
+          knownMachines = const [];
         } else {
           loggedIn = false;
         }
@@ -560,6 +566,8 @@ class SessionProvider extends ChangeNotifier {
     } catch (e) {
       debugPrint('Session restore failed: $e');
       restoreFailed = restoring && !DeskconnErrorMapper.isSignInRejected(e);
+      if (!restoreFailed) knownMachines = const [];
+      if (restoring && !restoreFailed) await MachineListStore.clear().catchError((_) {});
       session?.close().catchError((_) {});
       session = null;
       account = null;
@@ -601,6 +609,7 @@ class SessionProvider extends ChangeNotifier {
       final machines = res.args.isEmpty ? const [] : res.args[0] as List;
       desktops = machines.map((e) => Map<String, dynamic>.from(e as Map)).toList();
       error = null;
+      await _saveKnownMachines(s);
     } catch (e) {
       // A protocol change ends the running load and starts its own.
       if (protocol == CloudConnectionManager().protocol) error = "Failed to load desktops";
@@ -610,13 +619,24 @@ class SessionProvider extends ChangeNotifier {
     }
   }
 
+  Future<void> _saveKnownMachines(Session s) async {
+    try {
+      final email = await DeviceIdentity.lastEmail();
+      if (email != null && identical(s, session)) await MachineListStore.save(email, desktops);
+    } catch (e) {
+      debugPrint('Saving the known machines failed: $e');
+    }
+  }
+
   Future<void> deleteDesktop(Map<String, dynamic> desktop) async {
     final s = await _ensureSession();
     await s.call(DeskconnProcedures.resourceDelete, args: [desktop['id']]).timeout(DeskconnConfig.callTimeout);
     final realm = desktop['realm']?.toString();
     if (realm != null) await DesktopConnectionManager().release(realm);
     desktops = desktops.where((d) => d['id'] != desktop['id']).toList();
+    error = null;
     notifyListeners();
+    await _saveKnownMachines(s);
   }
 
   Future<void> logout() async {
@@ -660,6 +680,7 @@ class SessionProvider extends ChangeNotifier {
     _signInSession = null;
     account = null;
     desktops.clear();
+    knownMachines = const [];
 
     loggedIn = false;
     _setLoading(false);
