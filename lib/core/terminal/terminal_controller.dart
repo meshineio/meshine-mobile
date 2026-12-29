@@ -74,6 +74,9 @@ class TerminalController {
 
   bool get isActive => _running;
 
+  /// Whether the terminal has been closed, after which it never runs again.
+  bool get isClosed => _disposed;
+
   bool get isReady => _shellHandle != null || _attachment != null;
 
   /// The persistent session this tab runs, if any.
