@@ -61,6 +61,10 @@ void main() {
     expect(controller.preview, endsWith('still alive\n'));
   });
 
+  test('a held key does not repeat while the terminal is not connected', () {
+    expect(_controller().takeRepeat(), isFalse);
+  });
+
   test('normal output is written to the terminal buffer', () {
     final controller = _controller();
 

@@ -1,5 +1,6 @@
 import 'package:deskconn_mobile_app/core/terminal/toolbar.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _FakeKeys {
@@ -8,7 +9,22 @@ class _FakeKeys {
   bool alt = false;
   final List<String> sent = [];
 
+  bool answering = true;
+
+  int presses = 0;
+
+  void startRepeat() => presses++;
+  bool takeRepeat() => answering;
+
   void sendSpecialKey(String key) => sent.add(key);
+  void sendArrowUp() => sent.add('up');
+  void sendArrowDown() => sent.add('down');
+  void sendArrowLeft() => sent.add('left');
+  void sendArrowRight() => sent.add('right');
+  void sendDel() => sent.add('del');
+  void sendHome() => sent.add('home');
+  void sendEnd() => sent.add('end');
+  void sendTab() => sent.add('tab');
 }
 
 void main() {
@@ -51,5 +67,176 @@ void main() {
 
     await pump(tester, keys, onSpeak: () {});
     expect(mic, findsNothing);
+  });
+
+  const arrows = {'↑': 'up', '↓': 'down', '←': 'left', '→': 'right'};
+  const hold = Duration(seconds: 1);
+
+  testWidgets('a tap on an arrow key moves once', (tester) async {
+    final keys = _FakeKeys();
+    await pump(tester, keys);
+    for (final label in arrows.keys) {
+      await tester.tap(find.bySemanticsLabel(label));
+      await tester.pump(hold);
+    }
+    expect(keys.sent, arrows.values);
+  });
+
+  for (final MapEntry(key: label, value: sent) in arrows.entries) {
+    testWidgets('holding $label moves at once, then repeats until it is released', (tester) async {
+      final haptics = <Object?>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'HapticFeedback.vibrate') haptics.add(call.arguments);
+        return null;
+      });
+      addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+      final keys = _FakeKeys();
+      await pump(tester, keys);
+      final finger = await tester.startGesture(tester.getCenter(find.bySemanticsLabel(label)));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(keys.sent, [sent]);
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(keys.sent, [sent]);
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(keys.sent.length, inInclusiveRange(4, 6));
+      expect(keys.sent.toSet(), {sent});
+
+      final moved = keys.sent.length;
+      await finger.up();
+      await tester.pump(hold);
+      expect(keys.sent, hasLength(moved));
+      expect(haptics, hasLength(1));
+    });
+  }
+
+  testWidgets('a finger that drifts on the key keeps moving, and stops once it leaves the key', (tester) async {
+    final keys = _FakeKeys();
+    await pump(tester, keys);
+    final finger = await tester.startGesture(tester.getCenter(find.bySemanticsLabel('↑')) - const Offset(20, 0));
+    await tester.pump(const Duration(milliseconds: 500));
+    await finger.moveBy(const Offset(40, 0));
+    final drifted = keys.sent.length;
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(keys.sent.length, greaterThan(drifted));
+
+    await finger.moveBy(const Offset(0, -200));
+    final left = keys.sent.length;
+    await tester.pump(hold);
+    expect(keys.sent, hasLength(left));
+    await finger.up();
+    expect(keys.sent, hasLength(left));
+    expect(keys.presses, 1);
+  });
+
+  testWidgets('a screen reader can press an arrow key', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final keys = _FakeKeys();
+    await pump(tester, keys);
+    tester.semantics.tap(find.semantics.byLabel('↑'));
+    await tester.pump(hold);
+    expect(keys.sent, ['up']);
+    semantics.dispose();
+  });
+
+  testWidgets('a cancelled hold stops moving', (tester) async {
+    final keys = _FakeKeys();
+    await pump(tester, keys);
+    final finger = await tester.startGesture(tester.getCenter(find.bySemanticsLabel('↑')));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 500));
+    final moved = keys.sent.length;
+    expect(moved, greaterThan(1));
+    await finger.cancel();
+    await tester.pump(hold);
+    expect(keys.sent, hasLength(moved));
+  });
+
+  testWidgets('removing the toolbar while an arrow key is held stops moving', (tester) async {
+    final keys = _FakeKeys();
+    await pump(tester, keys);
+    final finger = await tester.startGesture(tester.getCenter(find.bySemanticsLabel('↑')));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 500));
+    final moved = keys.sent.length;
+    expect(moved, greaterThan(1));
+    await tester.pumpWidget(const SizedBox());
+    await finger.moveBy(const Offset(2, 0));
+    expect(tester.takeException(), isNull);
+    await tester.pump(hold);
+    expect(keys.sent, hasLength(moved));
+    await finger.up();
+  });
+
+  testWidgets('hiding the terminal tab while an arrow key is held stops moving', (tester) async {
+    final keys = _FakeKeys();
+    Future<void> show(bool visible) => tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Visibility(
+            visible: visible,
+            maintainState: true,
+            maintainAnimation: true,
+            maintainSize: true,
+            child: Toolbar(controller: keys, shown: visible),
+          ),
+        ),
+      ),
+    );
+    await show(true);
+    final finger = await tester.startGesture(tester.getCenter(find.bySemanticsLabel('↑')));
+    await tester.pump(const Duration(milliseconds: 600));
+    final moved = keys.sent.length;
+    expect(moved, greaterThan(1));
+    await show(false);
+    await tester.pump(hold);
+    expect(keys.sent, hasLength(moved));
+    await finger.up();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a held arrow key waits while the desktop does not answer', (tester) async {
+    final keys = _FakeKeys()..answering = false;
+    await pump(tester, keys);
+    final finger = await tester.startGesture(tester.getCenter(find.bySemanticsLabel('↑')));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(hold);
+    expect(keys.sent, ['up']);
+    keys.answering = true;
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(keys.sent.length, greaterThan(1));
+    await finger.up();
+  });
+
+  testWidgets('holding any other key sends it once, on release', (tester) async {
+    final keys = _FakeKeys();
+    await pump(tester, keys);
+    const others = {
+      'ESC': '\x1b',
+      '/': '/',
+      'DEL': 'del',
+      'HOME': 'home',
+      'END': 'end',
+      'PGUP': '\x1b[5~',
+      'TAB': 'tab',
+      'PGDN': '\x1b[6~',
+    };
+    for (final MapEntry(key: label, value: sent) in others.entries) {
+      keys.sent.clear();
+      final finger = await tester.startGesture(tester.getCenter(find.text(label)));
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(hold);
+      expect(keys.sent, isEmpty);
+      await finger.up();
+      await tester.pump(hold);
+      expect(keys.sent, [sent]);
+    }
+    for (final (label, isOn) in [('CTRL', () => keys.ctrl), ('ALT', () => keys.alt)]) {
+      final finger = await tester.startGesture(tester.getCenter(find.text(label)));
+      await tester.pump(hold);
+      expect(isOn(), isFalse);
+      await finger.up();
+      await tester.pump(hold);
+      expect(isOn(), isTrue);
+    }
   });
 }

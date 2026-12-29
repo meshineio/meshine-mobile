@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:deskconn_mobile_app/theme/terminal_colors.dart';
 import 'package:deskconn_mobile_app/theme/type_scale.dart';
 import 'package:flutter/material.dart';
@@ -16,7 +18,16 @@ class Toolbar extends StatefulWidget {
   /// Whether the phone is listening, which also makes the mic key pulse.
   final bool listening;
 
-  const Toolbar({super.key, required this.controller, this.onSpeak, this.speaking = false, this.listening = false});
+  final bool shown;
+
+  const Toolbar({
+    super.key,
+    required this.controller,
+    this.onSpeak,
+    this.speaking = false,
+    this.listening = false,
+    this.shown = true,
+  });
 
   @override
   State<Toolbar> createState() => _ToolbarState();
@@ -34,9 +45,25 @@ class _ToolbarState extends State<Toolbar> {
     setState(() {});
   }
 
-  Widget key(String label, VoidCallback onTap, {bool active = false, IconData? icon, bool pulse = false}) {
+  Widget key(
+    String label,
+    VoidCallback onTap, {
+    bool active = false,
+    IconData? icon,
+    bool pulse = false,
+    bool repeats = false,
+  }) {
     return Expanded(
-      child: _KeyButton(label: label, onTap: onTap, active: active, icon: icon, pulse: pulse),
+      child: _KeyButton(
+        label: label,
+        onTap: onTap,
+        active: active,
+        icon: icon,
+        pulse: pulse,
+        startRepeat: repeats ? () => widget.controller.startRepeat() : null,
+        shown: widget.shown,
+        takeRepeat: repeats ? () => widget.controller.takeRepeat() : null,
+      ),
     );
   }
 
@@ -56,7 +83,7 @@ class _ToolbarState extends State<Toolbar> {
                     key("/", () => send("/")),
                     key("DEL", () => widget.controller.sendDel()),
                     key("HOME", () => widget.controller.sendHome()),
-                    key("↑", () => widget.controller.sendArrowUp(), icon: Icons.arrow_upward),
+                    key("↑", () => widget.controller.sendArrowUp(), icon: Icons.arrow_upward, repeats: true),
                     key("END", () => widget.controller.sendEnd()),
                     widget.onSpeak == null
                         ? key("PGUP", () => send("\x1b[5~"))
@@ -82,9 +109,9 @@ class _ToolbarState extends State<Toolbar> {
                       () => setState(() => widget.controller.alt = !widget.controller.alt),
                       active: widget.controller.alt,
                     ),
-                    key("←", () => widget.controller.sendArrowLeft(), icon: Icons.arrow_back),
-                    key("↓", () => widget.controller.sendArrowDown(), icon: Icons.arrow_downward),
-                    key("→", () => widget.controller.sendArrowRight(), icon: Icons.arrow_forward),
+                    key("←", () => widget.controller.sendArrowLeft(), icon: Icons.arrow_back, repeats: true),
+                    key("↓", () => widget.controller.sendArrowDown(), icon: Icons.arrow_downward, repeats: true),
+                    key("→", () => widget.controller.sendArrowRight(), icon: Icons.arrow_forward, repeats: true),
                     key("PGDN", () => send("\x1b[6~")),
                   ],
                 ),
@@ -106,15 +133,74 @@ class _KeyButton extends StatefulWidget {
   /// Pulses the icon, for the mic key while the phone is listening.
   final bool pulse;
 
-  const _KeyButton({required this.label, required this.onTap, this.active = false, this.icon, this.pulse = false});
+  final VoidCallback? startRepeat;
+  final bool Function()? takeRepeat;
+  final bool shown;
+
+  const _KeyButton({
+    required this.label,
+    required this.onTap,
+    this.active = false,
+    this.icon,
+    this.pulse = false,
+    this.startRepeat,
+    this.takeRepeat,
+    this.shown = true,
+  });
 
   @override
   State<_KeyButton> createState() => _KeyButtonState();
 }
 
 class _KeyButtonState extends State<_KeyButton> with SingleTickerProviderStateMixin {
+  static const _repeatDelay = Duration(milliseconds: 400);
+  static const _repeatInterval = Duration(milliseconds: 50);
+
   bool _pressed = false;
+  Timer? _repeat;
+  int? _pointer;
   AnimationController? _pulse;
+
+  bool get _repeats => widget.takeRepeat != null;
+
+  void _press() {
+    HapticFeedback.selectionClick();
+    setState(() => _pressed = true);
+  }
+
+  void _onPointerDown(PointerDownEvent event) {
+    if (_pointer != null) return;
+    _pointer = event.pointer;
+    _press();
+    widget.startRepeat?.call();
+    widget.onTap();
+    _repeat = Timer(_repeatDelay, () {
+      _repeatOnce();
+      _repeat = Timer.periodic(_repeatInterval, (_) => _repeatOnce());
+    });
+  }
+
+  void _repeatOnce() {
+    if (widget.takeRepeat?.call() ?? false) widget.onTap();
+  }
+
+  void _onPointerMove(PointerMoveEvent event) {
+    if (event.pointer != _pointer) return;
+    final size = context.size;
+    if (size != null && !size.contains(event.localPosition)) _onPointerEnd(event);
+  }
+
+  void _onPointerEnd(PointerEvent event) {
+    if (event.pointer != _pointer) return;
+    _pointer = null;
+    _release();
+  }
+
+  void _release() {
+    _repeat?.cancel();
+    _repeat = null;
+    setState(() => _pressed = false);
+  }
 
   @override
   void initState() {
@@ -126,6 +212,12 @@ class _KeyButtonState extends State<_KeyButton> with SingleTickerProviderStateMi
   void didUpdateWidget(_KeyButton oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.pulse != widget.pulse) _syncPulse();
+    if (!widget.shown && _pointer != null) {
+      _pointer = null;
+      _repeat?.cancel();
+      _repeat = null;
+      _pressed = false;
+    }
   }
 
   void _syncPulse() {
@@ -139,6 +231,8 @@ class _KeyButtonState extends State<_KeyButton> with SingleTickerProviderStateMi
 
   @override
   void dispose() {
+    _pointer = null;
+    _repeat?.cancel();
     _pulse?.dispose();
     super.dispose();
   }
@@ -163,41 +257,55 @@ class _KeyButtonState extends State<_KeyButton> with SingleTickerProviderStateMi
 
   @override
   Widget build(BuildContext context) {
+    final face = _face(context);
+    if (_repeats) {
+      return Semantics(
+        onTap: widget.onTap,
+        child: Listener(
+          onPointerDown: _onPointerDown,
+          onPointerMove: _onPointerMove,
+          onPointerUp: _onPointerEnd,
+          onPointerCancel: _onPointerEnd,
+          child: GestureDetector(excludeFromSemantics: true, onTap: () {}, child: face),
+        ),
+      );
+    }
     return GestureDetector(
-      onTapDown: (_) {
-        HapticFeedback.selectionClick();
-        setState(() => _pressed = true);
-      },
+      onTapDown: (_) => _press(),
       onTapUp: (_) {
-        setState(() => _pressed = false);
+        _release();
         widget.onTap();
       },
-      onTapCancel: () => setState(() => _pressed = false),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 60),
-        margin: const EdgeInsets.all(2),
-        padding: const EdgeInsets.symmetric(vertical: 10),
-        decoration: BoxDecoration(color: _bgColor, borderRadius: BorderRadius.circular(6)),
-        child: Center(
-          child: widget.icon == null
-              ? Text(widget.label, style: DeskconnText.label.copyWith(color: _textColor))
-              : Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    ExcludeSemantics(
-                      child: Opacity(opacity: 0, child: Text(widget.label, style: DeskconnText.label)),
+      onTapCancel: _release,
+      child: face,
+    );
+  }
+
+  Widget _face(BuildContext context) {
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 60),
+      margin: const EdgeInsets.all(2),
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      decoration: BoxDecoration(color: _bgColor, borderRadius: BorderRadius.circular(6)),
+      child: Center(
+        child: widget.icon == null
+            ? Text(widget.label, style: DeskconnText.label.copyWith(color: _textColor))
+            : Stack(
+                alignment: Alignment.center,
+                children: [
+                  ExcludeSemantics(
+                    child: Opacity(opacity: 0, child: Text(widget.label, style: DeskconnText.label)),
+                  ),
+                  _pulsing(
+                    Icon(
+                      widget.icon,
+                      size: MediaQuery.textScalerOf(context).scale(_iconSize),
+                      color: _textColor,
+                      semanticLabel: widget.label,
                     ),
-                    _pulsing(
-                      Icon(
-                        widget.icon,
-                        size: MediaQuery.textScalerOf(context).scale(_iconSize),
-                        color: _textColor,
-                        semanticLabel: widget.label,
-                      ),
-                    ),
-                  ],
-                ),
-        ),
+                  ),
+                ],
+              ),
       ),
     );
   }

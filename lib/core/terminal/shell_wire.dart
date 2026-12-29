@@ -35,6 +35,8 @@ class ShellWire {
 
   bool get isClosed => _closed;
 
+  Future<void> get written => _pendingWrite;
+
   /// Whether a session's desktop has read a request sent with the call.
   static final Expando<bool> _readsRequests = Expando();
 
