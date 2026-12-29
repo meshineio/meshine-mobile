@@ -287,6 +287,12 @@ class _Session implements Session {
   }
 
   @override
+  Stream<ConnectionPath> get pathChanges => Stream.value(ConnectionPath.routed);
+
+  @override
+  Future<void> enableDirect() async {}
+
+  @override
   Future<ConnectionPath> path() async => currentPath;
 
   @override

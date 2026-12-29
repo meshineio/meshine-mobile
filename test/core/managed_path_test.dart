@@ -11,90 +11,71 @@ void main() {
   // Made outside the fake clock, so its heartbeat timer is not one the test leaves pending.
   final manager = DesktopConnectionManager();
 
-  testWidgets('a cached connection follows the path new calls take until its session ends', (tester) async {
+  testWidgets('path events update the cached connection without a polling delay', (tester) async {
     const realm = 'test.managed.path';
-    // A closed path on a live session is a failed poll, not the end: polling goes on.
-    final session = _Session([
-      ConnectionPath.routed,
-      ConnectionPath.direct,
-      ConnectionPath.closed,
-      ConnectionPath.direct,
-    ]);
+    final session = _Session();
     final connection = DesktopConnection(session: session, isP2P: false, negotiatesDirect: true);
     manager.cacheConnection(realm, connection);
     addTearDown(() => manager.release(realm));
-    final seen = <bool>[];
-    void record() => seen.add(manager.directRealms.value.contains(realm));
-    manager.directRealms.addListener(record);
-
-    final following = manager.followDirectPath(realm, connection);
-    for (var i = 0; i < 5; i++) {
-      await tester.pump(const Duration(seconds: 2));
+    manager.followDirectPath(realm, connection);
+    for (final path in [ConnectionPath.direct, ConnectionPath.routed, ConnectionPath.direct]) {
+      session.paths.add(path);
+      await tester.pump();
+      expect(connection.isP2P, path == ConnectionPath.direct);
+      expect(manager.directRealms.value.contains(realm), connection.isP2P);
     }
-    await following;
-    manager.directRealms.removeListener(record);
-
-    expect(seen, [true, false, true, false]);
+    await session.paths.close();
     expect(connection.isP2P, isFalse);
+    expect(manager.directRealms.value.contains(realm), isFalse);
   });
 
-  testWidgets('the path is not polled while the app is in the background', (tester) async {
-    const realm = 'test.managed.path.background';
-    final session = _Session([ConnectionPath.routed, ConnectionPath.routed]);
+  test('a shared routed session upgrades once and stops listening on release', () async {
+    const realm = 'test.managed.upgrade';
+    final session = _Session();
+    final connection = DesktopConnection(session: session, isP2P: false);
+    manager.cacheConnection(realm, connection);
+    addTearDown(() => manager.release(realm));
+    for (var i = 0; i < 2; i++) {
+      final shared = await manager.acquire(realm: realm, authId: 'id', webRtcEnabled: true, privateKey: 'key');
+      expect(shared, same(connection));
+    }
+    expect(session.starts, 1);
+    expect(session.paths.hasListener, isTrue);
+    await manager.release(realm);
+    expect(session.paths.hasListener, isFalse);
+    expect(manager.directRealms.value.contains(realm), isFalse);
+  });
+
+  testWidgets('a later acquire retries a failed direct start', (tester) async {
+    const realm = 'test.managed.retry';
+    final session = _Session()..failStart = true;
+    final connection = DesktopConnection(session: session, isP2P: false);
+    manager.cacheConnection(realm, connection);
+    addTearDown(() => manager.release(realm));
+    for (var i = 0; i < 2; i++) {
+      await manager.acquire(realm: realm, authId: 'id', webRtcEnabled: true, privateKey: 'key');
+      await tester.pump();
+      session.failStart = false;
+    }
+    expect(session.starts, 2);
+    expect(connection.negotiatesDirect, isTrue);
+  });
+
+  testWidgets('a live session resumes path updates after a stream error', (tester) async {
+    const realm = 'test.managed.resume';
+    final session = _Session();
     final connection = DesktopConnection(session: session, isP2P: false, negotiatesDirect: true);
     manager.cacheConnection(realm, connection);
     addTearDown(() => manager.release(realm));
-
-    // A return to the screen renews the manager's wake-up inside this test's fake clock: the
-    // manager was made outside it.
-    AppForeground.instance.isForeground.value = false;
-    AppForeground.instance.isForeground.value = true;
-    final following = manager.followDirectPath(realm, connection);
+    manager.followDirectPath(realm, connection);
+    final old = session.paths;
+    session.paths = StreamController<ConnectionPath>();
+    old.addError(StateError('interrupted'));
+    await old.close();
+    await tester.pump(const Duration(seconds: 1));
+    session.paths.add(ConnectionPath.direct);
     await tester.pump();
-    expect(session.remaining, 1, reason: 'the first poll runs straight away');
-
-    AppForeground.instance.isForeground.value = false;
-    addTearDown(() => AppForeground.instance.isForeground.value = true);
-    // Shorter than a background heartbeat, which would drop this session that can't answer one.
-    await tester.pump(const Duration(seconds: 20));
-    expect(session.remaining, 1, reason: 'no polls in the background');
-
-    AppForeground.instance.isForeground.value = true;
-    for (var i = 0; i < 3; i++) {
-      await tester.pump(const Duration(seconds: 1));
-    }
-    expect(session.remaining, 0, reason: 'polling resumes on returning to the screen');
-    await following;
-    // Moves the manager's heartbeat timer back out of this test's fake clock.
-    await tester.runAsync(() async {
-      AppForeground.instance.isForeground.value = false;
-      AppForeground.instance.isForeground.value = true;
-    });
-  });
-
-  testWidgets('a poll waiting in the background ends once its connection is released', (tester) async {
-    const realm = 'test.managed.path.released';
-    final session = _Session([ConnectionPath.direct, ConnectionPath.direct]);
-    final connection = DesktopConnection(session: session, isP2P: false, negotiatesDirect: true);
-    manager.cacheConnection(realm, connection);
-    AppForeground.instance.isForeground.value = false;
-    AppForeground.instance.isForeground.value = true;
-
-    var ended = false;
-    unawaited(manager.followDirectPath(realm, connection).then((_) => ended = true));
-    await tester.pump();
-    AppForeground.instance.isForeground.value = false;
-    await tester.pump(const Duration(seconds: 3));
-    expect(ended, isFalse, reason: 'waiting for the screen');
-
-    await manager.release(realm);
-    await tester.pump();
-    expect(ended, isTrue, reason: 'the released connection stops its poll in the background');
-    expect(manager.directRealms.value.contains(realm), isFalse);
-
-    await tester.runAsync(() async {
-      AppForeground.instance.isForeground.value = true;
-    });
+    expect(connection.isP2P, isTrue);
   });
 
   group('polling pace', () {
@@ -112,42 +93,31 @@ void main() {
     });
   });
 
-  group('direct support detection', () {
-    test('a desktop without the procedure is recorded as unsupported', () {
-      expect(DesktopConnectionManager.isDirectUnsupported('wamp.error.no_such_procedure'), isTrue);
-    });
-
-    test('an ordinary negotiation failure keeps retrying', () {
-      expect(DesktopConnectionManager.isDirectUnsupported('timeout'), isFalse);
-      expect(DesktopConnectionManager.isDirectUnsupported(null), isFalse);
-    });
-  });
-
   test('only a connection that asked for a direct path negotiates one', () {
-    expect(DesktopConnection(session: _Session(const []), isP2P: false).negotiatesDirect, isFalse);
-    expect(
-      DesktopConnection(session: _Session(const []), isP2P: false, negotiatesDirect: true).negotiatesDirect,
-      isTrue,
-    );
+    expect(DesktopConnection(session: _Session(), isP2P: false).negotiatesDirect, isFalse);
+    expect(DesktopConnection(session: _Session(), isP2P: false, negotiatesDirect: true).negotiatesDirect, isTrue);
   });
 }
 
-/// A session that reports [paths] in turn, and disconnects once they run out.
 class _Session implements Session {
-  _Session(List<ConnectionPath> paths) : _paths = [...paths];
-
-  final List<ConnectionPath> _paths;
-
-  int get remaining => _paths.length;
+  var paths = StreamController<ConnectionPath>();
+  int starts = 0;
+  bool failStart = false;
 
   @override
-  bool isConnected() => _paths.isNotEmpty;
+  bool isConnected() => !paths.isClosed;
 
   @override
-  Future<ConnectionPath> path() async => _paths.removeAt(0);
+  Stream<ConnectionPath> get pathChanges => paths.stream;
 
   @override
-  Future<String?> directError() async => null;
+  Future<void> enableDirect() async {
+    starts++;
+    if (failStart) throw StateError('failed start');
+  }
+
+  @override
+  Future<void> close() => paths.close();
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

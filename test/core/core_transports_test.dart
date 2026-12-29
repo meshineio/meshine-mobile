@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -60,36 +59,27 @@ void main() {
     test('WebRTC app channels preserve text keys and opaque encrypted packets', () async {
       final signaling = Session(await core.Client().connect(addresses['ws'] as String, 'realm'));
       addTearDown(signaling.close);
-      final observer = await core.Client().connect(addresses['ws'] as String, 'realm');
-      addTearDown(observer.close);
-      final clientCandidates = Completer<void>();
-      final serverCandidates = Completer<void>();
-      final outbound = await observer.subscribe('to-provider', (_) {
-        if (!clientCandidates.isCompleted) clientCandidates.complete();
-      });
-      addTearDown(outbound.unsubscribe);
-      final inbound = await observer.subscribe('to-client', (_) {
-        if (!serverCandidates.isCompleted) serverCandidates.complete();
-      });
-      addTearDown(inbound.unsubscribe);
-      final peer = await rtc.connectWAMP(
-        rtc.ClientConfig(
-          realm: 'realm',
-          procedureWebRTCOffer: 'offer',
-          topicAnswererOnCandidate: 'to-provider',
-          topicOffererOnCandidate: 'to-client',
-          iceServers: [
-            {
-              'urls': ['stun:127.0.0.1:9'],
-            },
-          ],
-          serializer: MsgPackSerializer(),
-          session: signaling,
-          authenticator: AnonymousAuthenticator(''),
-        ),
-      );
+      // All candidates can arrive in the offer and answer. The connection must
+      // become usable even when STUN is unreachable and neither topic fires.
+      final peer = await rtc
+          .connectWAMP(
+            rtc.ClientConfig(
+              realm: 'realm',
+              procedureWebRTCOffer: 'offer',
+              topicAnswererOnCandidate: 'to-provider',
+              topicOffererOnCandidate: 'to-client',
+              iceServers: [
+                {
+                  'urls': ['stun:127.0.0.1:9'],
+                },
+              ],
+              serializer: MsgPackSerializer(),
+              session: signaling,
+              authenticator: AnonymousAuthenticator(''),
+            ),
+          )
+          .timeout(const Duration(seconds: 5));
       addTearDown(peer.session.close);
-      await Future.wait([clientCandidates.future, serverCandidates.future]).timeout(const Duration(seconds: 5));
       expect((await peer.session.call('echo', args: ['direct'])).args, ['direct']);
       final channel = await peer.openChannel('packets');
       addTearDown(channel.close);
