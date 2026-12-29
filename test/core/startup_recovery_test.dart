@@ -4,6 +4,7 @@ import 'package:deskconn_mobile_app/core/constants.dart';
 import 'package:deskconn_mobile_app/core/device/device_identity.dart';
 import 'package:deskconn_mobile_app/core/wamp/cloud_connection_manager.dart';
 import 'package:deskconn_mobile_app/core/wamp/core_client.dart' hide Invocation;
+import 'package:deskconn_mobile_app/core/wamp/machine_list_store.dart';
 import 'package:deskconn_mobile_app/providers/session_provider.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -204,6 +205,113 @@ void main() {
     expect(signedIn.deletedKey, 'public');
   });
 
+  const known = [
+    {'realm': 'machine', 'name': 'Old name'},
+    {'realm': 'removed', 'name': 'Removed'},
+  ];
+
+  test('the known machines show while restoring, and are replaced by the current ones', () async {
+    await MachineListStore.save('user@example.com', known);
+    final provider = SessionProvider();
+    addTearDown(provider.dispose);
+    final restoring = provider.initialize();
+    await dialed(1);
+    expect(provider.knownMachines, known);
+    expect(provider.desktops, isEmpty);
+    expect(provider.loggedIn, isFalse);
+
+    dials.single.complete(_Session());
+    await restoring;
+    expect(provider.knownMachines, isEmpty);
+    expect(provider.desktops.single['name'], 'Machine');
+    expect(await MachineListStore.load('user@example.com'), [
+      {'realm': 'machine', 'name': 'Machine'},
+    ]);
+  });
+
+  test('the known machines stay when offline and are forgotten when the key is rejected', () async {
+    await MachineListStore.save('user@example.com', known);
+    final provider = SessionProvider();
+    addTearDown(provider.dispose);
+    cloud.dial = (url, realm, config, {pool}) async => throw TimeoutException('no answer');
+    await provider.initialize();
+    expect(provider.knownMachines, known);
+
+    cloud.dial = (url, realm, config, {pool}) async => throw ApplicationError('wamp.error.authentication_failed');
+    await provider.initialize();
+    expect(provider.knownMachines, isEmpty);
+    expect(await MachineListStore.load('user@example.com'), isEmpty);
+  });
+
+  test('a user whose list fails to load gets in without the saved machines acting as current', () async {
+    await MachineListStore.save('user@example.com', known);
+    final provider = SessionProvider();
+    addTearDown(provider.dispose);
+    var failing = true;
+    cloud.dial = (url, realm, config, {pool}) async => _Session(
+      onResourceList: () async {
+        if (failing) throw TimeoutException('no answer');
+      },
+    );
+    await provider.initialize();
+    expect(provider.loggedIn, isTrue);
+    expect(provider.desktops, isEmpty);
+    expect(provider.error, isNotNull);
+    expect(await MachineListStore.load('user@example.com'), known);
+
+    failing = false;
+    await provider.loadDesktops();
+    expect(provider.desktops.single['name'], 'Machine');
+    expect(provider.error, isNull);
+  });
+
+  test('deleting the last machine after a failed refresh leaves no load error', () async {
+    final provider = SessionProvider();
+    addTearDown(provider.dispose);
+    var failing = false;
+    cloud.dial = (url, realm, config, {pool}) async => _Session(
+      onResourceList: () async {
+        if (failing) throw TimeoutException('no answer');
+      },
+    );
+    await provider.initialize();
+    failing = true;
+    await provider.loadDesktops();
+    expect(provider.error, isNotNull);
+
+    await provider.deleteDesktop(provider.desktops.single);
+    expect(provider.desktops, isEmpty);
+    expect(provider.error, isNull);
+    expect(await MachineListStore.load('user@example.com'), isEmpty);
+  });
+
+  test("another account's machines are never shown", () async {
+    await MachineListStore.save('other@example.com', known);
+    final provider = SessionProvider();
+    addTearDown(provider.dispose);
+    cloud.dial = (url, realm, config, {pool}) async => throw TimeoutException('no answer');
+    await provider.initialize();
+    expect(provider.knownMachines, isEmpty);
+  });
+
+  test('signing out forgets the machines, and only their names and realms are kept', () async {
+    final provider = SessionProvider();
+    addTearDown(provider.dispose);
+    cloud.dial = (url, realm, config, {pool}) async => _Session();
+    await provider.initialize();
+    final saved = (await SharedPreferences.getInstance()).getString('known_machines')!;
+    expect(saved, isNot(contains('secret')));
+
+    await provider.logout();
+    expect((await SharedPreferences.getInstance()).getString('known_machines'), isNull);
+    expect(provider.knownMachines, isEmpty);
+  });
+
+  test('a damaged machine list is ignored', () async {
+    (await SharedPreferences.getInstance()).setString('known_machines', '{"email": "user@example.com", "machines": 1}');
+    expect(await MachineListStore.load('user@example.com'), isEmpty);
+  });
+
   test('a rejected key asks to sign in instead of retrying', () async {
     final provider = SessionProvider();
     addTearDown(provider.dispose);
@@ -242,6 +350,7 @@ class _Session implements Session {
       stalling.complete();
       return Completer<Result>().future;
     }
+    if (uri == DeskconnProcedures.resourceDelete) return _Result([]);
     if (uri == DeskconnProcedures.principalDelete) {
       deletedKey = kwargs?['public_key'];
       return _Result([]);
@@ -263,7 +372,7 @@ class _Session implements Session {
       if (!connected) throw StateError('closed');
       return _Result([
         [
-          {'id': '1', 'name': 'Machine', 'realm': 'machine'},
+          {'id': '1', 'name': 'Machine', 'realm': 'machine', 'other': 'secret'},
         ],
       ]);
     }

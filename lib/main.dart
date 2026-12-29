@@ -18,6 +18,7 @@ import 'package:deskconn_mobile_app/providers/session_provider.dart';
 import 'package:deskconn_mobile_app/providers/theme_provider.dart';
 import 'package:deskconn_mobile_app/screens/desktop_details_screen.dart';
 import 'package:deskconn_mobile_app/screens/desktop_list_screen.dart';
+import 'package:deskconn_mobile_app/screens/restoring_machines_screen.dart';
 import 'package:deskconn_mobile_app/screens/share_upload_screen.dart';
 import 'package:deskconn_mobile_app/screens/sign_in_screen.dart';
 import 'package:deskconn_mobile_app/theme/app_theme.dart';
@@ -186,6 +187,10 @@ class _AppBootstrapState extends State<AppBootstrap> with WidgetsBindingObserver
   Map<String, dynamic>? _autoOpenDesktop;
   Completer<bool>? _recovery;
   bool _updateCheckStarted = false;
+  static const _previewAfter = Duration(seconds: 1);
+  final _statusKey = GlobalKey();
+  Timer? _previewTimer;
+  bool _previewReady = false;
   late final StreamSubscription<void> _networkSubscription;
 
   @override
@@ -197,6 +202,7 @@ class _AppBootstrapState extends State<AppBootstrap> with WidgetsBindingObserver
       if (_recovery != null) _retryRestore();
     });
     WidgetsBinding.instance.addObserver(this);
+    _previewTimer = Timer(_previewAfter, () => setState(() => _previewReady = true));
     ShareService.instance.pendingFiles.addListener(_handlePendingSharedFiles);
 
     final completer = Completer<void>();
@@ -286,6 +292,7 @@ class _AppBootstrapState extends State<AppBootstrap> with WidgetsBindingObserver
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _previewTimer?.cancel();
     ConnectivityService().removeListener(_handleConnectivityChange);
     unawaited(_networkSubscription.cancel());
     ShareService.instance.pendingFiles.removeListener(_handlePendingSharedFiles);
@@ -417,20 +424,22 @@ class _AppBootstrapState extends State<AppBootstrap> with WidgetsBindingObserver
       future: _initialization,
       builder: (context, snapshot) {
         if (snapshot.connectionState != ConnectionState.done) {
-          final protocol = CloudConnectionManager().protocol;
+          final failed = _recovery != null;
+          final machines = context.watch<SessionProvider>().knownMachines;
+          final preview = machines.isNotEmpty && (_previewReady || failed);
+          final status = LaunchStatus(
+            key: _statusKey,
+            failed: failed,
+            protocol: CloudConnectionManager().protocol,
+            onRetry: _retryRestore,
+            onUseAutomatic: _useAutomaticProtocol,
+            onSignIn: _skipRestore,
+            showConnecting: preview,
+          );
+          if (preview) return RestoringMachinesScreen(machines: machines, failed: failed, status: status);
           return Scaffold(
             body: Center(
-              child: SingleChildScrollView(
-                child: _SplashContent(
-                  status: LaunchStatus(
-                    failed: _recovery != null,
-                    protocol: protocol,
-                    onRetry: _retryRestore,
-                    onUseAutomatic: _useAutomaticProtocol,
-                    onSignIn: _skipRestore,
-                  ),
-                ),
-              ),
+              child: SingleChildScrollView(child: _SplashContent(status: status)),
             ),
           );
         }

@@ -29,7 +29,10 @@ class MachineGrid extends StatefulWidget {
 
   final bool overlay;
 
-  const MachineGrid({super.key, this.currentRealm, this.overlay = false});
+  final List<Map<String, dynamic>>? preview;
+  final bool previewConnecting;
+
+  const MachineGrid({super.key, this.currentRealm, this.overlay = false, this.preview, this.previewConnecting = false});
 
   @override
   State<MachineGrid> createState() => _MachineGridState();
@@ -332,6 +335,9 @@ class _MachineGridState extends State<MachineGrid> {
             childAspectRatio: 1.1,
           );
 
+    final preview = widget.preview;
+    if (preview != null) return _machineGrid(preview, gridDelegate, enabled: false);
+
     return RefreshIndicator(
       onRefresh: () async {
         if (!ConnectivityService().hasConnection) {
@@ -357,6 +363,13 @@ class _MachineGridState extends State<MachineGrid> {
                           itemCount: 6,
                           itemBuilder: (_, _) => const _MachineCardSkeleton(),
                         )
+                      : session.error != null
+                      ? AppEmptyState(
+                          icon: Icons.cloud_off_outlined,
+                          title: 'Could not load your machines',
+                          subtitle: 'Pull down to try again',
+                          onOverlay: widget.overlay,
+                        )
                       : AppEmptyState(
                           icon: Icons.desktop_windows_outlined,
                           title: 'No desktop attached yet',
@@ -366,32 +379,39 @@ class _MachineGridState extends State<MachineGrid> {
                 ),
               ],
             )
-          : GridView.builder(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + MediaQuery.viewPaddingOf(context).bottom),
-              gridDelegate: gridDelegate,
-              itemCount: session.desktops.length,
-              itemBuilder: (context, i) {
-                final d = session.desktops[i];
-                final name = d['name'] as String? ?? 'Unnamed Desktop';
-                final realm = d['realm']?.toString() ?? '';
-                final status = _statusFor(realm);
-                _ensureWallpaperLoaded(realm);
-                final wallpaper = _wallpapers[realm];
+          : _machineGrid(session.desktops, gridDelegate, enabled: true),
+    );
+  }
 
-                return _MachineCard(
-                  name: name,
-                  status: status,
-                  wallpaper: wallpaper,
-                  gradient: wallpaperGradientById(WallpaperChoice.choices.value[realm]),
-                  selected: realm.isNotEmpty && realm == widget.currentRealm,
-                  onTap: () => _openDesktop(context, d),
-                  onLongPress: () => _showMachineActions(context, d),
-                  onStatusTap: () => _showConnectionDialog(context, d),
-                  overlay: widget.overlay,
-                );
-              },
-            ),
+  Widget _machineGrid(List<Map<String, dynamic>> machines, SliverGridDelegate gridDelegate, {required bool enabled}) {
+    return GridView.builder(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + MediaQuery.viewPaddingOf(context).bottom),
+      gridDelegate: gridDelegate,
+      itemCount: machines.length,
+      itemBuilder: (context, i) {
+        final d = machines[i];
+        final name = d['name'] as String? ?? 'Unnamed Desktop';
+        final realm = d['realm']?.toString() ?? '';
+        final status = enabled
+            ? _statusFor(realm)
+            : widget.previewConnecting
+            ? _RowStatus.connecting
+            : _RowStatus.offline;
+        _ensureWallpaperLoaded(realm);
+
+        return _MachineCard(
+          name: name,
+          status: status,
+          wallpaper: _wallpapers[realm],
+          gradient: wallpaperGradientById(WallpaperChoice.choices.value[realm]),
+          selected: realm.isNotEmpty && realm == widget.currentRealm,
+          onTap: enabled ? () => _openDesktop(context, d) : null,
+          onLongPress: enabled ? () => _showMachineActions(context, d) : null,
+          onStatusTap: enabled ? () => _showConnectionDialog(context, d) : null,
+          overlay: widget.overlay,
+        );
+      },
     );
   }
 }
@@ -402,9 +422,9 @@ class _MachineCard extends StatelessWidget {
   final Uint8List? wallpaper;
   final WallpaperGradient? gradient;
   final bool selected;
-  final VoidCallback onTap;
-  final VoidCallback onLongPress;
-  final VoidCallback onStatusTap;
+  final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
+  final VoidCallback? onStatusTap;
 
   final bool overlay;
 
@@ -496,7 +516,7 @@ class _MachineCard extends StatelessWidget {
 
 class _StatusDot extends StatelessWidget {
   final _RowStatus status;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   const _StatusDot({required this.status, required this.onTap});
 
@@ -511,7 +531,7 @@ class _StatusDot extends StatelessWidget {
     };
 
     return Semantics(
-      button: true,
+      button: onTap != null,
       label: 'Connection status: $label',
       child: Tooltip(
         message: label,

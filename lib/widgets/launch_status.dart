@@ -13,6 +13,7 @@ class LaunchStatus extends StatefulWidget {
     required this.onRetry,
     required this.onUseAutomatic,
     required this.onSignIn,
+    this.showConnecting = false,
   });
 
   static const slowAfter = Duration(seconds: 5);
@@ -22,6 +23,7 @@ class LaunchStatus extends StatefulWidget {
   final VoidCallback onRetry;
   final VoidCallback onUseAutomatic;
   final VoidCallback onSignIn;
+  final bool showConnecting;
 
   @override
   State<LaunchStatus> createState() => _LaunchStatusState();
@@ -69,6 +71,10 @@ class _LaunchStatusState extends State<LaunchStatus> {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (!failed) const SizedBox(height: 24, width: 24, child: CircularProgressIndicator(strokeWidth: 2.5)),
+          if (widget.showConnecting && !failed && !_slow) ...[
+            const SizedBox(height: DeskconnSpacing.sm),
+            const Text('Connecting…', style: DeskconnText.body),
+          ],
           if (failed || _slow) ...[
             if (!failed) const SizedBox(height: DeskconnSpacing.md),
             Text(
