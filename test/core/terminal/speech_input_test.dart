@@ -1,0 +1,339 @@
+import 'package:deskconn_mobile_app/core/terminal/speech_input.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+class _FakeRecognizer implements SpeechRecognizer {
+  bool available = true;
+  bool permission = true;
+  // Speech recognition allowed but the microphone off: iOS's initialize still succeeds.
+  bool micOff = false;
+  bool onDeviceMissing = false;
+  final List<bool> listens = [];
+  int cancels = 0;
+
+  void Function(String error, bool permanent)? onError;
+  void Function(String status)? onStatus;
+  void Function(String words)? onResult;
+
+  @override
+  Future<bool> initialize({
+    required void Function(String error, bool permanent) onError,
+    required void Function(String status) onStatus,
+  }) async {
+    this.onError = onError;
+    this.onStatus = onStatus;
+    return available && permission;
+  }
+
+  @override
+  Future<bool> get hasPermission async => permission && !micOff;
+
+  @override
+  Future<void> listen({required bool onDevice, required void Function(String words) onResult}) async {
+    listens.add(onDevice);
+    if (onDevice && onDeviceMissing) throw PlatformException(code: 'onDeviceError');
+    this.onResult = onResult;
+    onStatus?.call('listening');
+  }
+
+  @override
+  Future<void> stop() async => onStatus?.call('done');
+
+  @override
+  Future<void> cancel() async => cancels++;
+}
+
+void main() {
+  test('words appear as they are spoken, and listening again adds to the text', () async {
+    final recognizer = _FakeRecognizer();
+    final speech = SpeechInputController(recognizer: recognizer);
+
+    await speech.start();
+    expect(speech.listening, isTrue);
+    recognizer.onResult!('fix the');
+    recognizer.onResult!('fix the failing test');
+    recognizer.onStatus!('done');
+    expect(speech.listening, isFalse);
+    expect(speech.text.text, 'fix the failing test');
+
+    speech.text.text = 'fix the failing login test';
+    await speech.start();
+    recognizer.onResult!('and explain it');
+    expect(speech.text.text, 'fix the failing login test and explain it');
+  });
+
+  test('words removed while listening stay removed as more words come in', () async {
+    final recognizer = _FakeRecognizer();
+    final speech = SpeechInputController(recognizer: recognizer);
+    await speech.start();
+    recognizer.onResult!('please fix the broken login test');
+    speech.text.text = 'please fix the login test';
+    recognizer.onResult!('please fix the broken login test now');
+    expect(speech.text.text, 'please fix the login test now');
+  });
+
+  test('words removed after a pause stay removed when the final result arrives late', () async {
+    final recognizer = _FakeRecognizer();
+    final speech = SpeechInputController(recognizer: recognizer);
+    await speech.start();
+    recognizer.onResult!('hello there world');
+    recognizer.onStatus!('done');
+    speech.text.text = 'hello world';
+    recognizer.onResult!('hello there world');
+    expect(speech.text.text, 'hello world');
+
+    await speech.start();
+    recognizer.onResult!('again');
+    expect(speech.text.text, 'hello world again');
+  });
+
+  test('a late result from an earlier listen is ignored once listening starts again', () async {
+    final recognizer = _FakeRecognizer();
+    final speech = SpeechInputController(recognizer: recognizer);
+    await speech.start();
+    final first = recognizer.onResult!;
+    first('one');
+    recognizer.onStatus!('done');
+    await speech.start();
+    first('one two');
+    expect(speech.text.text, 'one');
+    recognizer.onResult!('three');
+    expect(speech.text.text, 'one three');
+  });
+
+  test('a pause with nothing heard keeps the text and shows no error', () async {
+    final recognizer = _FakeRecognizer();
+    final speech = SpeechInputController(recognizer: recognizer);
+    await speech.start();
+    recognizer.onResult!('hello');
+    recognizer.onError!('error_no_match', false);
+    expect(speech.listening, isFalse);
+    expect(speech.message, isNull);
+    expect(speech.text.text, 'hello');
+  });
+
+  test('on iOS it falls back to the ordinary recognizer when on-device is missing', () async {
+    final recognizer = _FakeRecognizer()..onDeviceMissing = true;
+    final speech = SpeechInputController(recognizer: recognizer);
+    await speech.start();
+    expect(recognizer.listens, [true, false]);
+    expect(speech.listening, isTrue);
+    expect(speech.message, isNull);
+  });
+
+  test('a refused permission or a phone with no recognizer says so', () async {
+    final refused = SpeechInputController(recognizer: _FakeRecognizer()..permission = false);
+    await refused.start();
+    expect(refused.problem, SpeechProblem.permission);
+    expect(refused.listening, isFalse);
+
+    final none = SpeechInputController(recognizer: _FakeRecognizer()..available = false);
+    await none.start();
+    expect(none.problem, SpeechProblem.unavailable);
+  });
+
+  test('discarding stops listening and forgets the text', () async {
+    final recognizer = _FakeRecognizer();
+    final speech = SpeechInputController(recognizer: recognizer);
+    await speech.start();
+    recognizer.onResult!('never mind');
+    await speech.discard();
+    expect(speech.text.text, isEmpty);
+    expect(speech.listening, isFalse);
+    expect(recognizer.cancels, 1);
+  });
+
+  testWidgets('Insert and Send pass the corrected text, and stay off while the box is empty', (tester) async {
+    final recognizer = _FakeRecognizer();
+    final speech = SpeechInputController(recognizer: recognizer);
+    final inserted = <String>[];
+    final sent = <String>[];
+    var closed = false;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SpeechInputPanel(
+            controller: speech,
+            onInsert: inserted.add,
+            onSend: sent.add,
+            onClose: () => closed = true,
+          ),
+        ),
+      ),
+    );
+
+    expect(tester.widget<OutlinedButton>(find.widgetWithText(OutlinedButton, 'Insert')).onPressed, isNull);
+    expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Send')).onPressed, isNull);
+
+    await speech.start();
+    await tester.pump();
+    recognizer.onResult!('run the tests');
+    recognizer.onStatus!('done');
+    await tester.pump();
+
+    await tester.enterText(find.byType(TextField), 'run the unit tests ');
+    await tester.tap(find.text('Insert'));
+    await tester.tap(find.text('Send'));
+    expect(inserted, ['run the unit tests']);
+    expect(sent, ['run the unit tests']);
+
+    await tester.tap(find.byTooltip('Close'));
+    expect(closed, isTrue);
+  });
+
+  testWidgets('a long spoken prompt scrolls to show the newest words', (tester) async {
+    final recognizer = _FakeRecognizer();
+    final speech = SpeechInputController(recognizer: recognizer);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.bottomCenter,
+            child: SpeechInputPanel(controller: speech, onInsert: (_) {}, onSend: (_) {}, onClose: () {}),
+          ),
+        ),
+      ),
+    );
+    await speech.start();
+    await tester.pump();
+    recognizer.onResult!(List.generate(80, (i) => 'word$i').join(' '));
+    await tester.pump();
+    await tester.pump();
+
+    final scrollable = tester.state<ScrollableState>(
+      find.descendant(of: find.byType(TextField), matching: find.byType(Scrollable)),
+    );
+    expect(scrollable.position.maxScrollExtent, greaterThan(0));
+    expect(scrollable.position.pixels, scrollable.position.maxScrollExtent);
+  });
+
+  testWidgets('a refused permission offers Settings', (tester) async {
+    final speech = SpeechInputController(recognizer: _FakeRecognizer()..permission = false);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SpeechInputPanel(controller: speech, onInsert: (_) {}, onSend: (_) {}, onClose: () {}),
+        ),
+      ),
+    );
+    await speech.start();
+    await tester.pump();
+    expect(find.text(permissionMessage), findsOneWidget);
+    expect(find.text('Open Settings'), findsOneWidget);
+  });
+
+  testWidgets('on a small phone with large text the whole message shows and nothing overflows', (tester) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final speech = SpeechInputController(recognizer: _FakeRecognizer()..permission = false);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MediaQuery(
+          data: const MediaQueryData(size: Size(320, 640), textScaler: TextScaler.linear(1.6)),
+          child: Scaffold(
+            body: Align(
+              alignment: Alignment.bottomCenter,
+              child: SpeechInputPanel(controller: speech, onInsert: (_) {}, onSend: (_) {}, onClose: () {}),
+            ),
+          ),
+        ),
+      ),
+    );
+    await speech.start();
+    await tester.pump();
+
+    expect(tester.takeException(), isNull);
+    final message = tester.widget<Text>(find.text(permissionMessage));
+    expect(message.maxLines, isNull);
+    expect(message.overflow, isNull);
+    expect(find.text('Open Settings'), findsOneWidget);
+    expect(find.text('Send'), findsOneWidget);
+  });
+
+  test('the permission message asks politely, and names speech recognition on iOS', () {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    expect(permissionMessage, 'Please allow the microphone and speech recognition for Deskconn in Settings to speak.');
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    expect(permissionMessage, 'Please allow microphone access in Settings to speak.');
+    debugDefaultTargetPlatformOverride = null;
+  });
+
+  test('with only the microphone turned off it says so instead of listening to nothing', () async {
+    final recognizer = _FakeRecognizer()..micOff = true;
+    final speech = SpeechInputController(recognizer: recognizer);
+    await speech.start();
+    expect(speech.problem, SpeechProblem.permission);
+    expect(speech.message, permissionMessage);
+    expect(speech.listening, isFalse);
+    expect(recognizer.listens, isEmpty);
+
+    recognizer.micOff = false;
+    await speech.start();
+    expect(speech.problem, isNull);
+    expect(speech.listening, isTrue);
+  });
+
+  testWidgets('the text box and buttons line up', (tester) async {
+    final speech = SpeechInputController(recognizer: _FakeRecognizer());
+    speech.text.text = 'hello';
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.bottomCenter,
+            child: SpeechInputPanel(controller: speech, onInsert: (_) {}, onSend: (_) {}, onClose: () {}),
+          ),
+        ),
+      ),
+    );
+
+    final insert = tester.getRect(find.widgetWithText(OutlinedButton, 'Insert'));
+    final send = tester.getRect(find.widgetWithText(FilledButton, 'Send'));
+    final close = tester.getRect(find.byTooltip('Close'));
+    final field = tester.getRect(find.byType(TextField));
+    expect(insert.height, send.height);
+    expect(insert.center.dy, send.center.dy);
+    expect(close.center.dy, send.center.dy);
+    expect(send.right, field.right);
+    expect(close.left, field.left);
+  });
+
+  test('a second tap while listening is still starting does not start a second listen', () async {
+    final recognizer = _FakeRecognizer();
+    final speech = SpeechInputController(recognizer: recognizer);
+    await Future.wait([speech.start(), speech.start()]);
+    expect(recognizer.listens, [true]);
+    expect(speech.listening, isTrue);
+  });
+
+  test('closing the box while the permission check runs is harmless', () async {
+    final speech = SpeechInputController(recognizer: _FakeRecognizer()..permission = false);
+    final starting = speech.start();
+    speech.dispose();
+    await starting;
+  });
+
+  testWidgets('the keyboard stays down when the box opens and comes up when the field is tapped', (tester) async {
+    final speech = SpeechInputController(recognizer: _FakeRecognizer());
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SpeechInputPanel(controller: speech, onInsert: (_) {}, onSend: (_) {}, onClose: () {}),
+        ),
+      ),
+    );
+    await tester.pump();
+    final field = tester.widget<EditableText>(find.byType(EditableText));
+    expect(field.focusNode.hasFocus, isFalse);
+    expect(tester.testTextInput.isVisible, isFalse);
+
+    await tester.tap(find.byType(TextField));
+    await tester.pump();
+    expect(field.focusNode.hasFocus, isTrue);
+    expect(tester.testTextInput.isVisible, isTrue);
+  });
+}

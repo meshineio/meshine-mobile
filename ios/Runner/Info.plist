@@ -68,5 +68,9 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Deskconn uses the microphone when you tap the mic in the terminal, to turn what you say into text.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Deskconn turns what you say into text in the terminal, which you can correct before it is sent.</string>
 </dict>
 </plist>
