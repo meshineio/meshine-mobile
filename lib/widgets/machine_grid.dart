@@ -204,6 +204,7 @@ class _MachineGridState extends State<MachineGrid> {
   }
 
   Future<bool> _connect(String realm, bool webRtcEnabled) async {
+    if (!ConnectivityService().hasConnection) return false;
     final authId = await DeviceIdentity.desktopAuthId();
     final privateKey = await DeviceIdentity.desktopPrivateKey();
     if (authId == null || privateKey == null) return false;
