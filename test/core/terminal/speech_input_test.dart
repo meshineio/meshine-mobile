@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:deskconn_mobile_app/core/terminal/speech_input.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -10,7 +12,12 @@ class _FakeRecognizer implements SpeechRecognizer {
   // Speech recognition allowed but the microphone off: iOS's initialize still succeeds.
   bool micOff = false;
   bool onDeviceMissing = false;
+  Future<void>? listenGate;
+  Future<void>? stopGate;
+  Future<void>? permissionGate;
+  Object? listenError;
   final List<bool> listens = [];
+  final List<String> calls = [];
   int cancels = 0;
 
   void Function(String error, bool permanent)? onError;
@@ -28,21 +35,33 @@ class _FakeRecognizer implements SpeechRecognizer {
   }
 
   @override
-  Future<bool> get hasPermission async => permission && !micOff;
+  Future<bool> get hasPermission async {
+    await permissionGate;
+    return permission && !micOff;
+  }
 
   @override
   Future<void> listen({required bool onDevice, required void Function(String words) onResult}) async {
     listens.add(onDevice);
+    calls.add('listen');
+    await listenGate;
+    if (listenError != null) throw listenError!;
     if (onDevice && onDeviceMissing) throw PlatformException(code: 'onDeviceError');
     this.onResult = onResult;
     onStatus?.call('listening');
   }
 
   @override
-  Future<void> stop() async => onStatus?.call('done');
+  Future<void> stop() async {
+    await stopGate;
+    onStatus?.call('done');
+  }
 
   @override
-  Future<void> cancel() async => cancels++;
+  Future<void> cancel() async {
+    cancels++;
+    calls.add('cancel');
+  }
 }
 
 void main() {
@@ -396,6 +415,231 @@ void main() {
     await Future.wait([speech.start(), speech.start()]);
     expect(recognizer.listens, [true]);
     expect(speech.listening, isTrue);
+  });
+
+  test('a late error after stopping does not show a message', () async {
+    final recognizer = _FakeRecognizer();
+    final speech = controllerFor(recognizer);
+    await speech.start();
+    await speech.stop();
+    recognizer.onError!('error_server_disconnected', true);
+    expect(speech.message, isNull);
+    expect(speech.problem, isNull);
+    expect(speech.listening, isFalse);
+  });
+
+  test('discarding while listening is starting cancels the mic and hides late errors', () async {
+    final gate = Completer<void>();
+    final recognizer = _FakeRecognizer()..listenGate = gate.future;
+    final speech = controllerFor(recognizer);
+    final starting = speech.start();
+    await afterRestart();
+    await speech.discard();
+    gate.complete();
+    await starting;
+
+    expect(speech.listening, isFalse);
+    expect(speech.message, isNull);
+    expect(recognizer.cancels, 2);
+
+    final failingGate = Completer<void>();
+    final failing = _FakeRecognizer()
+      ..listenGate = failingGate.future
+      ..listenError = StateError('boom');
+    final speech2 = controllerFor(failing);
+    final starting2 = speech2.start();
+    await afterRestart();
+    await speech2.discard();
+    failingGate.complete();
+    await starting2;
+
+    expect(speech2.listening, isFalse);
+    expect(speech2.message, isNull);
+    expect(speech2.problem, isNull);
+  });
+
+  test('discarding while permission is checked never starts listening', () async {
+    final gate = Completer<void>();
+    final recognizer = _FakeRecognizer()..permissionGate = gate.future;
+    final speech = controllerFor(recognizer);
+    final starting = speech.start();
+    await afterRestart();
+    await speech.discard();
+    gate.complete();
+    await starting;
+
+    expect(recognizer.listens, isEmpty);
+    expect(speech.listening, isFalse);
+  });
+
+  test('starting again right after stopping waits for the previous stop to finish', () async {
+    final gate = Completer<void>();
+    final recognizer = _FakeRecognizer()..stopGate = gate.future;
+    final speech = controllerFor(recognizer);
+    await speech.start();
+    final stopping = speech.stop();
+    final restarting = speech.start();
+    await afterRestart();
+    expect(recognizer.listens, hasLength(1));
+
+    gate.complete();
+    await Future.wait([stopping, restarting]);
+    expect(recognizer.listens, hasLength(2));
+    expect(speech.listening, isTrue);
+  });
+
+  for (final discard in [true, false]) {
+    test(
+      'a restart that finishes late after ${discard ? 'discarding' : 'stopping'} leaves the next listen on',
+      () async {
+        final gate = Completer<void>();
+        final recognizer = _FakeRecognizer();
+        final speech = controllerFor(recognizer);
+        await speech.start();
+        recognizer.listenGate = gate.future;
+        recognizer.onStatus!('done');
+        await afterRestart();
+        expect(recognizer.listens, hasLength(2));
+
+        await (discard ? speech.discard() : speech.stop());
+        recognizer.listenGate = null;
+        final starting = speech.start();
+        await afterRestart();
+        expect(recognizer.listens, hasLength(2));
+        gate.complete();
+        await starting;
+        await afterRestart();
+
+        expect(recognizer.calls.last, 'listen');
+        expect(speech.listening, isTrue);
+        recognizer.onResult!('still here');
+        expect(speech.text.text, 'still here');
+      },
+    );
+  }
+
+  test('the last words arriving while listening starts again are kept', () async {
+    final gate = Completer<void>();
+    final recognizer = _FakeRecognizer()..stopGate = gate.future;
+    final speech = controllerFor(recognizer);
+    await speech.start();
+    recognizer.onResult!('git status');
+    final stopping = speech.stop();
+    final restarting = speech.start();
+    await afterRestart();
+    recognizer.onResult!('git status please');
+    gate.complete();
+    await Future.wait([stopping, restarting]);
+
+    expect(speech.text.text, 'git status please');
+    recognizer.onResult!('now');
+    expect(speech.text.text, 'git status please now');
+  });
+
+  test('a stop that fails does not keep listening from starting again', () async {
+    final gate = Completer<void>();
+    final recognizer = _FakeRecognizer()..stopGate = gate.future;
+    final speech = controllerFor(recognizer);
+    await speech.start();
+    final stopping = expectLater(speech.stop(), throwsStateError);
+    final restarting = speech.start();
+    gate.completeError(StateError('stop failed'));
+    await stopping;
+    await restarting;
+
+    expect(recognizer.listens, hasLength(2));
+    expect(speech.listening, isTrue);
+  });
+
+  test('the last words arriving after the stop returned are not repeated', () async {
+    final recognizer = _FakeRecognizer();
+    final speech = SpeechInputController(
+      recognizer: recognizer,
+      restartDelay: const Duration(milliseconds: 60),
+      clock: () => now,
+    );
+    await speech.start();
+    recognizer.onResult!('git status');
+    await speech.stop();
+    final restarting = speech.start();
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(recognizer.listens, hasLength(1));
+    recognizer.onResult!('git status please');
+    await restarting;
+    expect(recognizer.listens, hasLength(2));
+    expect(speech.text.text, 'git status please');
+  });
+
+  test('a stopped session does not end the next one later', () async {
+    final recognizer = _FakeRecognizer();
+    final speech = SpeechInputController(
+      recognizer: recognizer,
+      restartDelay: Duration.zero,
+      doneTimeout: const Duration(milliseconds: 30),
+      clock: () => now,
+    );
+    await speech.start();
+    recognizer.onStatus!('notListening');
+    await speech.discard();
+    await speech.start();
+    recognizer.onStatus!('listening');
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    expect(recognizer.listens, hasLength(2));
+  });
+
+  test('a closed box does not turn off the mic of the box opened after it', () async {
+    final gate = Completer<void>();
+    final recognizer = _FakeRecognizer()..listenGate = gate.future;
+    final closed = SpeechInputController(recognizer: recognizer, restartDelay: Duration.zero, clock: () => now);
+    final starting = closed.start();
+    await afterRestart();
+    await closed.discard();
+    closed.dispose();
+    recognizer.listenGate = null;
+    final speech = controllerFor(recognizer);
+    await speech.start();
+    gate.complete();
+    await starting;
+    expect(recognizer.calls.last, 'listen');
+  });
+
+  test('a tap after stopping a start that is still running listens again', () async {
+    final gate = Completer<void>();
+    final recognizer = _FakeRecognizer()..listenGate = gate.future;
+    final speech = controllerFor(recognizer);
+    final first = speech.start();
+    await afterRestart();
+    await speech.stop();
+    recognizer.listenGate = null;
+    final second = speech.start();
+    gate.complete();
+    await Future.wait([first, second]);
+    expect(recognizer.calls.last, 'listen');
+    expect(speech.listening, isTrue);
+  });
+
+  test('an error behind the silence limit still says why listening ended', () async {
+    final recognizer = _FakeRecognizer();
+    final speech = controllerFor(recognizer);
+    await speech.start();
+    now = now.add(const Duration(seconds: 11));
+    recognizer.onStatus!('done');
+    expect(speech.listening, isFalse);
+    recognizer.onError!('error_network', true);
+    expect(speech.problem, SpeechProblem.failed);
+  });
+
+  test('an unchanged result does not move the cursor or notify listeners', () async {
+    final recognizer = _FakeRecognizer();
+    final speech = controllerFor(recognizer);
+    await speech.start();
+    recognizer.onResult!('hello world');
+    speech.text.selection = const TextSelection.collapsed(offset: 5);
+    final before = speech.heard.value;
+
+    recognizer.onResult!('hello world');
+    expect(speech.heard.value, before);
+    expect(speech.text.selection.baseOffset, 5);
   });
 
   test('closing the box while the permission check runs is harmless', () async {
