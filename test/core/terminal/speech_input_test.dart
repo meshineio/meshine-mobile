@@ -46,15 +46,21 @@ class _FakeRecognizer implements SpeechRecognizer {
 }
 
 void main() {
-  test('words appear as they are spoken, and listening again adds to the text', () async {
+  // Restarts at once, and pauses end silence only when the test moves the clock.
+  DateTime now = DateTime(2026);
+  SpeechInputController controllerFor(_FakeRecognizer recognizer) =>
+      SpeechInputController(recognizer: recognizer, restartDelay: Duration.zero, clock: () => now);
+  Future<void> afterRestart() => Future<void>.delayed(Duration.zero);
+
+  test('words appear as they are spoken, and stopping then listening again adds to the text', () async {
     final recognizer = _FakeRecognizer();
-    final speech = SpeechInputController(recognizer: recognizer);
+    final speech = controllerFor(recognizer);
 
     await speech.start();
     expect(speech.listening, isTrue);
     recognizer.onResult!('fix the');
     recognizer.onResult!('fix the failing test');
-    recognizer.onStatus!('done');
+    await speech.stop();
     expect(speech.listening, isFalse);
     expect(speech.text.text, 'fix the failing test');
 
@@ -64,9 +70,101 @@ void main() {
     expect(speech.text.text, 'fix the failing login test and explain it');
   });
 
+  test('after a pause it listens again by itself and adds to the text', () async {
+    final recognizer = _FakeRecognizer();
+    final speech = controllerFor(recognizer);
+    await speech.start();
+    recognizer.onResult!('fix the failing test');
+    recognizer.onStatus!('done');
+    expect(speech.listening, isTrue);
+    await afterRestart();
+
+    expect(recognizer.listens, hasLength(2));
+    recognizer.onResult!('and explain it');
+    expect(speech.text.text, 'fix the failing test and explain it');
+    expect(speech.listening, isTrue);
+  });
+
+  test('a pause with nothing heard listens again without an error', () async {
+    final recognizer = _FakeRecognizer();
+    final speech = controllerFor(recognizer);
+    await speech.start();
+    recognizer.onResult!('hello');
+    recognizer.onError!('error_no_match', false);
+    recognizer.onStatus!('done');
+    await afterRestart();
+    expect(recognizer.listens, hasLength(2));
+    expect(speech.listening, isTrue);
+    expect(speech.message, isNull);
+    expect(speech.text.text, 'hello');
+  });
+
+  test('it stops by itself after the silence limit with nothing heard', () async {
+    final recognizer = _FakeRecognizer();
+    final speech = controllerFor(recognizer);
+    await speech.start();
+    recognizer.onResult!('hello');
+    now = now.add(const Duration(seconds: 6));
+    recognizer.onStatus!('done');
+    await afterRestart();
+    expect(speech.listening, isTrue, reason: 'still within the limit');
+
+    now = now.add(const Duration(seconds: 5));
+    recognizer.onStatus!('done');
+    await afterRestart();
+    expect(speech.listening, isFalse);
+    expect(recognizer.listens, hasLength(2));
+    expect(speech.message, isNull);
+    expect(speech.text.text, 'hello');
+  });
+
+  test('stopping or closing the box ends the restarts', () async {
+    final recognizer = _FakeRecognizer();
+    final speech = controllerFor(recognizer);
+    await speech.start();
+    await speech.stop();
+    recognizer.onStatus!('done');
+    await afterRestart();
+    expect(recognizer.listens, hasLength(1));
+
+    await speech.start();
+    await speech.discard();
+    recognizer.onStatus!('done');
+    await afterRestart();
+    expect(recognizer.listens, hasLength(2));
+    expect(speech.listening, isFalse);
+  });
+
+  test('"nothing heard" followed by "done" restarts once, not twice', () async {
+    final recognizer = _FakeRecognizer();
+    final speech = controllerFor(recognizer);
+    await speech.start();
+    // Android sends both, one straight after the other, well within the restart delay.
+    recognizer.onError!('error_no_match', false);
+    recognizer.onStatus!('doneNoResult');
+    await afterRestart();
+    expect(recognizer.listens, hasLength(2));
+    expect(speech.listening, isTrue);
+  });
+
+  test('a session that stops without "done" still counts as ended', () async {
+    final recognizer = _FakeRecognizer();
+    final speech = SpeechInputController(
+      recognizer: recognizer,
+      restartDelay: Duration.zero,
+      doneTimeout: Duration.zero,
+      clock: () => now,
+    );
+    await speech.start();
+    recognizer.onStatus!('notListening');
+    await afterRestart();
+    await afterRestart();
+    expect(recognizer.listens, hasLength(2));
+  });
+
   test('words removed while listening stay removed as more words come in', () async {
     final recognizer = _FakeRecognizer();
-    final speech = SpeechInputController(recognizer: recognizer);
+    final speech = controllerFor(recognizer);
     await speech.start();
     recognizer.onResult!('please fix the broken login test');
     speech.text.text = 'please fix the login test';
@@ -74,14 +172,15 @@ void main() {
     expect(speech.text.text, 'please fix the login test now');
   });
 
-  test('words removed after a pause stay removed when the final result arrives late', () async {
+  test('words removed after stopping stay removed when the final result arrives late', () async {
     final recognizer = _FakeRecognizer();
-    final speech = SpeechInputController(recognizer: recognizer);
+    final speech = controllerFor(recognizer);
     await speech.start();
-    recognizer.onResult!('hello there world');
-    recognizer.onStatus!('done');
+    final late = recognizer.onResult!;
+    late('hello there world');
+    await speech.stop();
     speech.text.text = 'hello world';
-    recognizer.onResult!('hello there world');
+    late('hello there world');
     expect(speech.text.text, 'hello world');
 
     await speech.start();
@@ -89,29 +188,18 @@ void main() {
     expect(speech.text.text, 'hello world again');
   });
 
-  test('a late result from an earlier listen is ignored once listening starts again', () async {
+  test('a late result from the session before a restart is ignored', () async {
     final recognizer = _FakeRecognizer();
-    final speech = SpeechInputController(recognizer: recognizer);
+    final speech = controllerFor(recognizer);
     await speech.start();
     final first = recognizer.onResult!;
     first('one');
     recognizer.onStatus!('done');
-    await speech.start();
+    await afterRestart();
     first('one two');
     expect(speech.text.text, 'one');
     recognizer.onResult!('three');
     expect(speech.text.text, 'one three');
-  });
-
-  test('a pause with nothing heard keeps the text and shows no error', () async {
-    final recognizer = _FakeRecognizer();
-    final speech = SpeechInputController(recognizer: recognizer);
-    await speech.start();
-    recognizer.onResult!('hello');
-    recognizer.onError!('error_no_match', false);
-    expect(speech.listening, isFalse);
-    expect(speech.message, isNull);
-    expect(speech.text.text, 'hello');
   });
 
   test('on iOS it falls back to the ordinary recognizer when on-device is missing', () async {
@@ -171,7 +259,7 @@ void main() {
     await speech.start();
     await tester.pump();
     recognizer.onResult!('run the tests');
-    recognizer.onStatus!('done');
+    await speech.stop();
     await tester.pump();
 
     await tester.enterText(find.byType(TextField), 'run the unit tests ');

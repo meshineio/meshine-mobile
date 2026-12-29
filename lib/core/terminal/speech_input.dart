@@ -83,19 +83,50 @@ enum SpeechProblem { permission, unavailable, failed }
 /// The speech box's state: the text so far, which the user can edit, and whether it's listening.
 /// Each time listening starts, new words are added after the text already there.
 class SpeechInputController extends ChangeNotifier {
-  SpeechInputController({SpeechRecognizer? recognizer}) : _recognizer = recognizer ?? PluginSpeechRecognizer() {
+  SpeechInputController({
+    SpeechRecognizer? recognizer,
+    this.restartDelay = const Duration(milliseconds: 400),
+    this.doneTimeout = const Duration(seconds: 3),
+    this.silenceLimit = const Duration(seconds: 10),
+    DateTime Function()? clock,
+  }) : _recognizer = recognizer ?? PluginSpeechRecognizer(),
+       _clock = clock ?? DateTime.now {
     text.addListener(_onTextChanged);
   }
 
   final SpeechRecognizer _recognizer;
+  final DateTime Function() _clock;
+
+  /// How long after the recognizer stops at a pause it is started again.
+  final Duration restartDelay;
+
+  /// How long listening goes on with nothing heard before it stops by itself.
+  final Duration silenceLimit;
+
+  /// How long after "notListening" a session counts as ended if "done" hasn't come. The plugin
+  /// holds "done" back until the final result, which it forces after about two seconds.
+  final Duration doneTimeout;
+
   final TextEditingController text = TextEditingController();
 
   /// Changes each time recognized words are put in the box, so the box can scroll to them.
   final ValueNotifier<int> heard = ValueNotifier(0);
 
   bool _ready = false;
-  bool _listening = false;
   bool _disposed = false;
+
+  // Android's recognizer stops after a short pause, and iOS's after a while. The user's tap means
+  // "listen until I say stop", so [_wanted] lasts from the tap until the next one, closing the
+  // box, an error, or [silenceLimit] with nothing heard; [_active] is the recognizer's own state,
+  // and each time it stops meanwhile, it's started again.
+  bool _wanted = false;
+  bool _active = false;
+  Timer? _restart;
+  Timer? _doneFallback;
+  DateTime _lastHeard = DateTime.fromMillisecondsSinceEpoch(0);
+  // Where on-device recognition was refused once (iOS), restarts go straight to the ordinary one.
+  bool _onDevice = true;
+
   // The recognizer reports every word heard since listening started, each time. The box shows
   // [_base], the text from before, followed by those words, less the first [_consumedWords] of
   // them, which the user's own edits have already taken in.
@@ -108,7 +139,8 @@ class SpeechInputController extends ChangeNotifier {
   String? _message;
   SpeechProblem? _problem;
 
-  bool get listening => _listening;
+  /// Whether the box is listening, through the recognizer's own pauses and restarts.
+  bool get listening => _wanted;
 
   /// Why listening stopped or couldn't start, or null.
   String? get message => _message;
@@ -120,7 +152,7 @@ class SpeechInputController extends ChangeNotifier {
   bool _starting = false;
 
   Future<void> start() async {
-    if (_listening || _starting || _disposed) return;
+    if (_wanted || _starting || _disposed) return;
     _starting = true;
     try {
       await _start();
@@ -151,18 +183,26 @@ class SpeechInputController extends ChangeNotifier {
     final permitted = await _recognizer.hasPermission;
     if (_disposed) return;
     if (!permitted) return _setProblem(SpeechProblem.permission, permissionMessage);
+    _wanted = true;
+    _lastHeard = _clock();
+    notifyListeners();
+    await _listen();
+  }
+
+  /// Starts one recognizer session, whose words are added after the text in the box.
+  Future<void> _listen() async {
     final session = ++_session;
     _base = text.text.trimRight();
     _consumedWords = 0;
     _heard = '';
     void onResult(String words) => _onResult(session, words);
-    _listening = true;
-    notifyListeners();
+    _active = true;
     try {
-      await _recognizer.listen(onDevice: true, onResult: onResult);
+      await _recognizer.listen(onDevice: _onDevice, onResult: onResult);
     } on PlatformException catch (e) {
       // iOS reports that on-device recognition isn't available here instead of falling back.
-      if (e.code != 'onDeviceError') return _failed();
+      if (e.code != 'onDeviceError' || !_onDevice) return _failed();
+      _onDevice = false;
       try {
         await _recognizer.listen(onDevice: false, onResult: onResult);
       } catch (_) {
@@ -174,18 +214,24 @@ class SpeechInputController extends ChangeNotifier {
   }
 
   Future<void> stop() async {
-    if (!_listening) return;
-    await _recognizer.stop();
+    if (!_wanted) return;
+    _wanted = false;
+    _restart?.cancel();
+    _doneFallback?.cancel();
+    notifyListeners();
+    if (_active) await _recognizer.stop();
   }
 
   /// Stops listening and forgets the text.
   Future<void> discard() async {
     _session++;
+    _wanted = false;
+    _restart?.cancel();
+    _doneFallback?.cancel();
     text.clear();
     _setProblem(null, null);
-    if (_listening) {
-      _listening = false;
-      notifyListeners();
+    if (_active) {
+      _active = false;
       await _recognizer.cancel();
     }
   }
@@ -202,6 +248,7 @@ class SpeechInputController extends ChangeNotifier {
 
   void _onResult(int session, String words) {
     if (_disposed || session != _session) return;
+    if (words.trim().isNotEmpty && words != _heard) _lastHeard = _clock();
     _heard = words;
     // By count, not by text, as the recognizer may still change words it has already reported.
     final fresh = _words(words).skip(_consumedWords).join(' ');
@@ -216,34 +263,58 @@ class SpeechInputController extends ChangeNotifier {
 
   void _onStatus(String status) {
     if (_disposed) return;
-    if (status == 'done' || status == 'notListening' || status == 'doneNoResult') {
-      if (!_listening) return;
-      _listening = false;
-      notifyListeners();
+    // "notListening" comes before the session's final result, and "done" after it.
+    if (status == 'done' || status == 'doneNoResult') return _ended();
+    if (status == 'notListening' && _active) {
+      _doneFallback?.cancel();
+      _doneFallback = Timer(doneTimeout, _ended);
     }
+  }
+
+  /// The recognizer stopped by itself, at a pause: listen again while the user still wants to.
+  /// A session ends once: a second end signal from it, such as "done" after "nothing heard", is
+  /// ignored until the next session has started.
+  void _ended() {
+    _doneFallback?.cancel();
+    if (!_active) return;
+    _active = false;
+    if (!_wanted || (_restart?.isActive ?? false)) return;
+    if (_clock().difference(_lastHeard) >= silenceLimit) {
+      _wanted = false;
+      notifyListeners();
+      return;
+    }
+    _restart = Timer(restartDelay, () {
+      if (_wanted && !_active && !_disposed) unawaited(_listen());
+    });
   }
 
   void _onError(String error, bool permanent) {
     if (_disposed) return;
-    _listening = false;
     switch (error) {
-      // Nothing was heard before the pause: the text stays and the mic can be tapped again.
+      // Nothing was heard before the pause: listen again, as after any pause.
       case 'error_no_match' || 'error_speech_timeout':
-        notifyListeners();
+        _ended();
+        return;
       case 'error_permission' || 'error_insufficient_permissions':
-        _setProblem(SpeechProblem.permission, permissionMessage);
+        _stopWith(SpeechProblem.permission, permissionMessage);
       case 'error_language_unavailable' || 'error_language_not_supported':
-        _setProblem(SpeechProblem.unavailable, 'Speech recognition isn\'t available for this language on this phone.');
+        _stopWith(SpeechProblem.unavailable, 'Speech recognition isn\'t available for this language on this phone.');
       case 'error_network' || 'error_network_timeout' || 'error_server_disconnected':
-        _setProblem(SpeechProblem.failed, 'Speech recognition needs a connection on this phone. Try again online.');
+        _stopWith(SpeechProblem.failed, 'Speech recognition needs a connection on this phone. Try again online.');
       default:
-        _setProblem(SpeechProblem.failed, 'Speech recognition stopped. Tap the mic to try again.');
+        _stopWith(SpeechProblem.failed, 'Speech recognition stopped. Tap the mic to try again.');
     }
   }
 
-  void _failed() {
-    _listening = false;
-    _setProblem(SpeechProblem.failed, 'Couldn\'t start listening. Tap the mic to try again.');
+  void _failed() => _stopWith(SpeechProblem.failed, 'Couldn\'t start listening. Tap the mic to try again.');
+
+  void _stopWith(SpeechProblem problem, String message) {
+    _wanted = false;
+    _active = false;
+    _restart?.cancel();
+    _doneFallback?.cancel();
+    _setProblem(problem, message);
   }
 
   void _setProblem(SpeechProblem? problem, String? message) {
@@ -255,7 +326,10 @@ class SpeechInputController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
-    if (_listening) unawaited(_recognizer.cancel());
+    _wanted = false;
+    _restart?.cancel();
+    _doneFallback?.cancel();
+    if (_active) unawaited(_recognizer.cancel());
     text.dispose();
     heard.dispose();
     super.dispose();
