@@ -18,6 +18,7 @@ import 'package:xterm/ui.dart' as xterm show SelectionMode, TerminalController;
 
 import 'package:deskconn_mobile_app/core/port_forward/localhost_link.dart';
 import 'package:deskconn_mobile_app/core/port_forward/port_forward_controller.dart';
+import 'speech_input.dart';
 import 'terminal_controller.dart';
 import 'terminal_launcher.dart';
 import 'terminal_session_store.dart';
@@ -684,6 +685,7 @@ class _TerminalPaneState extends State<TerminalPane> with WidgetsBindingObserver
     // Leaving the screen keeps the tab, still attached, in its desktop's TerminalGroup: coming back
     // shows it as it is, and the open terminal keeps the app connected meanwhile (see
     // TerminalGroup). Only closing the tab ends it.
+    _speech?.dispose();
     _linkRepaint.dispose();
     _xtermController.removeListener(_syncSelection);
     _xtermController.dispose();
@@ -830,7 +832,22 @@ class _TerminalPaneState extends State<TerminalPane> with WidgetsBindingObserver
                       child: SizeChangedLayoutNotifier(child: _terminalArea()),
                     ),
                   ),
-                  Toolbar(controller: widget.controller),
+                  if (_speech case final speech?)
+                    SpeechInputPanel(
+                      controller: speech,
+                      onInsert: (text) => _sendSpeech(text, enter: false),
+                      onSend: (text) => _sendSpeech(text, enter: true),
+                      onClose: _closeSpeech,
+                    ),
+                  ListenableBuilder(
+                    listenable: _speech ?? _noSpeech,
+                    builder: (context, _) => Toolbar(
+                      controller: widget.controller,
+                      onSpeak: _onMicKey,
+                      speaking: _speech != null,
+                      listening: _speech?.listening ?? false,
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -1237,6 +1254,46 @@ class _TerminalPaneState extends State<TerminalPane> with WidgetsBindingObserver
   }
 
   bool _releasesLinkForwards = false;
+
+  /// The speech box's state while it's open.
+  SpeechInputController? _speech;
+
+  static final Listenable _noSpeech = ChangeNotifier();
+
+  /// The mic key opens the speech box and listens. With the box open, it stops listening, or
+  /// listens again to add to the text; the box's close button closes it.
+  Future<void> _onMicKey() async {
+    final open = _speech;
+    if (open != null && open.listening) return open.stop();
+    _hideKeyboardToListen();
+    if (open != null) return open.start();
+    if (!await confirmSpeechPrivacyNote(context) || !mounted || _speech != null) return;
+    final speech = SpeechInputController();
+    setState(() => _speech = speech);
+    await speech.start();
+  }
+
+  /// The keyboard would cover the terminal while speaking. Tapping the speech box's text field
+  /// brings it back, to correct a word.
+  void _hideKeyboardToListen() {
+    FocusManager.instance.primaryFocus?.unfocus();
+    _viewKey.currentState?.closeKeyboard();
+  }
+
+  void _closeSpeech() {
+    final speech = _speech;
+    if (speech == null) return;
+    setState(() => _speech = null);
+    unawaited(speech.discard().whenComplete(speech.dispose));
+  }
+
+  /// Pastes [text] at the cursor, so a program that supports bracketed paste gets it as one paste,
+  /// then presses Enter if [enter].
+  void _sendSpeech(String text, {required bool enter}) {
+    widget.controller.terminal.paste(text.replaceAll(RegExp(r'\r?\n'), '\r'));
+    if (enter) widget.controller.sendSpecialKey('\r');
+    _closeSpeech();
+  }
 
   /// Opens a server on the machine, such as a dev server's `localhost:3000`, through a port
   /// forward that stops when this terminal closes.
