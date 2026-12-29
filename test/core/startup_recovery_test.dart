@@ -60,6 +60,107 @@ void main() {
     expect(dials, hasLength(1));
   });
 
+  test('account and machine list are requested concurrently after sign-in', () async {
+    final provider = SessionProvider();
+    addTearDown(provider.dispose);
+    final accountStarted = Completer<void>();
+    final machinesStarted = Completer<void>();
+    final releaseAccount = Completer<void>();
+    final releaseMachines = Completer<void>();
+    cloud.dial = (url, realm, config, {pool}) async => _Session(
+      onAccountGet: () {
+        accountStarted.complete();
+        return releaseAccount.future;
+      },
+      onResourceList: () {
+        machinesStarted.complete();
+        return releaseMachines.future;
+      },
+    );
+
+    final restoring = provider.initialize();
+    await Future.wait([accountStarted.future, machinesStarted.future]).timeout(const Duration(seconds: 1));
+    releaseMachines.complete();
+    releaseAccount.complete();
+    await restoring;
+
+    expect(provider.loggedIn, isTrue);
+    expect(provider.account?['email'], 'user@example.com');
+    expect(provider.desktops.single['realm'], 'machine');
+  });
+
+  test('key rotation runs after account and machine list finish and publishes under the new session', () async {
+    SharedPreferences.setMockInitialValues({
+      'device_id': 'device',
+      'public_key': 'public',
+      'last_email': 'user@example.com',
+      'principal_expires_at': '${DateTime.now().millisecondsSinceEpoch}',
+    });
+    final events = <String>[];
+    final rotated = _Session(events: events);
+    final initial = _Session(events: events, allowRotate: true);
+    final sessions = [initial, rotated];
+    cloud.dial = (url, realm, config, {pool}) async => sessions.removeAt(0);
+
+    final provider = SessionProvider();
+    addTearDown(provider.dispose);
+    await provider.initialize();
+
+    final rotateIndex = events.indexOf(DeskconnProcedures.principalRotate);
+    expect(rotateIndex, greaterThan(events.indexOf(DeskconnProcedures.accountGet)));
+    expect(rotateIndex, greaterThan(events.indexOf(DeskconnProcedures.resourceList)));
+    expect(provider.loggedIn, isTrue);
+    expect(provider.session, same(rotated));
+    expect(initial.connected, isFalse);
+    expect(provider.desktops.single['realm'], 'machine');
+    expect(await MachineListStore.load('user@example.com'), [
+      {'realm': 'machine', 'name': 'Machine'},
+    ]);
+  });
+
+  test('a failed account lookup does not publish machines or wait for a stalled list', () async {
+    final provider = SessionProvider();
+    addTearDown(provider.dispose);
+    final dead = _Session(
+      stalled: DeskconnProcedures.resourceList,
+      onAccountGet: () async => throw ApplicationError('wamp.error.runtime_error'),
+    );
+    cloud.dial = (url, realm, config, {pool}) async => dead;
+
+    await provider.initialize().timeout(const Duration(seconds: 1));
+    expect(provider.loggedIn, isFalse);
+    expect(provider.restoreFailed, isTrue);
+    expect(provider.account, isNull);
+    expect(provider.desktops, isEmpty);
+    expect(dead.connected, isFalse);
+  });
+
+  test('a network change during startup discards stale account and machine results', () async {
+    final provider = SessionProvider();
+    addTearDown(provider.dispose);
+    final releaseMachines = Completer<void>();
+    final first = _Session(
+      onResourceList: () async {
+        await releaseMachines.future;
+      },
+    );
+    final second = _Session();
+    final sessions = [first, second];
+    cloud.dial = (url, realm, config, {pool}) async => sessions.removeAt(0);
+
+    final restoring = provider.initialize();
+    await first.machinesRequested.future.timeout(const Duration(seconds: 1));
+    await cloud.close();
+    releaseMachines.complete();
+    await restoring;
+
+    expect(provider.loggedIn, isTrue);
+    expect(provider.session, same(second));
+    expect(first.connected, isFalse);
+    expect(provider.account?['email'], 'user@example.com');
+    expect(provider.desktops.single['realm'], 'machine');
+  });
+
   test('retrying a stalled restore signs in over a new connection', () async {
     final provider = SessionProvider();
     addTearDown(provider.dispose);
@@ -324,12 +425,16 @@ void main() {
 }
 
 class _Session implements Session {
-  _Session({this.onResourceList, this.stalled});
+  _Session({this.onAccountGet, this.onResourceList, this.stalled, this.events, this.allowRotate = false});
 
   final String? stalled;
+  final bool allowRotate;
   final stalling = Completer<void>();
+  final machinesRequested = Completer<void>();
+  final List<String>? events;
   List<dynamic>? verifyArgs;
   Object? deletedKey;
+  final Future<void> Function()? onAccountGet;
   final Future<void> Function()? onResourceList;
   bool connected = true;
 
@@ -346,9 +451,15 @@ class _Session implements Session {
     Map<String, dynamic>? kwargs,
     Map<String, dynamic>? options,
   }) async {
+    events?.add(uri);
     if (uri == stalled) {
       stalling.complete();
       return Completer<Result>().future;
+    }
+    if (allowRotate && uri == DeskconnProcedures.principalRotate) {
+      return _Result([
+        {'expires_at': DateTime.now().add(const Duration(days: 30)).millisecondsSinceEpoch},
+      ]);
     }
     if (uri == DeskconnProcedures.resourceDelete) return _Result([]);
     if (uri == DeskconnProcedures.principalDelete) {
@@ -363,11 +474,13 @@ class _Session implements Session {
       ]);
     }
     if (uri == DeskconnProcedures.accountGet) {
+      await onAccountGet?.call();
       return _Result([
         {'email': 'user@example.com'},
       ]);
     }
     if (uri == DeskconnProcedures.resourceList) {
+      if (!machinesRequested.isCompleted) machinesRequested.complete();
       await onResourceList?.call();
       if (!connected) throw StateError('closed');
       return _Result([
