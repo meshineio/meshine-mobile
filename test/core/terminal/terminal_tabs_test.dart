@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:deskconn_mobile_app/core/background/background_work.dart';
 import 'package:deskconn_mobile_app/core/terminal/terminal_background_service.dart';
 import 'package:deskconn_mobile_app/core/terminal/terminal_controller.dart';
@@ -101,6 +103,17 @@ void main() {
     await tester.tap(find.text('Tabs (3)'));
     await tester.pumpAndSettle();
     expect(find.text('Desktop'), findsOneWidget);
+  });
+
+  testWidgets('the tab switcher includes output waiting in a burst', (tester) async {
+    final group = await pumpTabs(tester, 'tabs-preview');
+    final controller = group.tabs.last.controller;
+    controller.writeOutputBytes(utf8.encode('build '));
+    controller.writeOutputBytes(utf8.encode('finished'));
+    tester.widget<TerminalMenuButton>(find.byType(TerminalMenuButton)).onTabs();
+    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(find.text('build finished'), findsOneWidget);
   });
 
   testWidgets('the floating button snaps to the nearest side and remembers where it was left', (tester) async {

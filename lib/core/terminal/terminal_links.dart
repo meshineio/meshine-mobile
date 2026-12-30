@@ -67,17 +67,15 @@ class TerminalLinks {
 
     while (row < lines.length && row <= lastRow) {
       final builder = StringBuffer();
-      final offsets = <CellOffset>[];
       var last = row;
       while (true) {
         final line = lines[last];
         for (var col = 0; col < width; col++) {
           final codePoint = line.getCodePoint(col);
-          final before = builder.length;
-          builder.writeCharCode(codePoint == 0 ? 0x20 : codePoint);
-          for (var i = before; i < builder.length; i++) {
-            offsets.add(CellOffset(col, last));
-          }
+          // Only the match positions matter here. Keep one UTF-16 unit
+          // per cell, even when a glyph would occupy a surrogate pair.
+          final unit = codePoint > 0xffff ? 0xfffd : codePoint;
+          builder.writeCharCode(unit == 0 ? 0x20 : unit);
         }
         last++;
         if (last >= lines.length || !lines[last].isWrapped) break;
@@ -90,8 +88,9 @@ class TerminalLinks {
           stop--;
         }
         if (stop == match.start) continue;
-        final end = offsets[stop - 1];
-        ranges.add(BufferRangeLine(offsets[match.start], CellOffset(end.x + 1, end.y)));
+        final start = CellOffset(match.start % width, row + match.start ~/ width);
+        final end = CellOffset((stop - 1) % width + 1, row + (stop - 1) ~/ width);
+        ranges.add(BufferRangeLine(start, end));
       }
       row = last;
     }

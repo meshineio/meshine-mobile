@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:ghostty_dart_xterm/core.dart';
@@ -11,6 +12,7 @@ import 'package:deskconn_mobile_app/core/network/connectivity_service.dart';
 import 'key_repeat_limit.dart';
 import 'shell_stream.dart';
 import 'terminal_background_service.dart';
+import 'terminal_links.dart';
 import 'terminal_session_store.dart';
 import 'terminal_stream.dart';
 
@@ -71,7 +73,6 @@ class TerminalController {
   Timer? _resizeTimer;
   ShellHandle? _shellHandle;
   TerminalAttachment? _attachment;
-  String _preview = '';
   static const _reconnectDelay = Duration(seconds: 2);
 
   /// Whether the desktop has persistent sessions: unknown until the first one is asked for.
@@ -93,7 +94,15 @@ class TerminalController {
   /// The persistent session this tab runs, if any.
   String? get sessionId => _sessionId;
 
-  String get preview => _preview;
+  /// Read recent rows only when the tab switcher needs them. Ghostty has
+  /// already applied escape sequences, cursor movements and line wrapping.
+  String get preview {
+    if (_disposed) return '';
+    final buffer = terminal.buffer;
+    final bottom = buffer.absoluteCursorY;
+    final top = (bottom - 6).clamp(0, bottom);
+    return TerminalLinks.textIn(buffer, BufferRangeLine(CellOffset(0, top), CellOffset(buffer.viewWidth, bottom)));
+  }
 
   @visibleForTesting
   void writeOutput(String text) => _write(text);
@@ -119,21 +128,43 @@ class TerminalController {
 
   bool takeRepeat() => isReady && (_repeatLimit?.take() ?? false);
 
+  // Send the first packet immediately. During a burst, share one Ghostty
+  // notification across the small packets that arrive in the next 2 ms.
+  static const _batchLimit = 16 * 1024;
+  final _pending = BytesBuilder();
+  Timer? _flushTimer;
+
+  void writeOutputBytes(Uint8List bytes) {
+    if (_disposed || bytes.isEmpty) return;
+    if (_pending.length + bytes.length >= _batchLimit) flushOutput();
+    if (_flushTimer != null) {
+      _pending.add(bytes);
+      return;
+    }
+    if (bytes.length < _batchLimit) {
+      _flushTimer = Timer(const Duration(milliseconds: 2), flushOutput);
+    }
+    _writeBytes(bytes);
+  }
+
+  void flushOutput() {
+    _flushTimer?.cancel();
+    _flushTimer = null;
+    if (_pending.isNotEmpty) _writeBytes(_pending.takeBytes());
+  }
+
   void _write(String text) {
+    flushOutput();
+    _writeBytes(utf8.encode(text));
+  }
+
+  void _writeBytes(Uint8List bytes) {
     if (_disposed) return;
     try {
-      terminal.write(text);
+      terminal.writeBytes(bytes);
     } catch (e) {
       _log('terminal write failed error=$e');
     }
-    final clean = text
-        .replaceAll(RegExp(r'\x1B\][^\x07]*\x07'), '')
-        .replaceAll(RegExp(r'\x1B\[[0-9;?]*[a-zA-Z]'), '')
-        .replaceAll('\r', '');
-    if (clean.isEmpty) return;
-    _preview = _preview.length + clean.length > 800
-        ? (_preview + clean).substring(_preview.length + clean.length - 800)
-        : _preview + clean;
   }
 
   void _log(String message) => debugPrint('[Terminal ${config.realm}] $message');
@@ -237,9 +268,7 @@ class TerminalController {
       takeover: _takeover,
       cols: terminal.viewWidth,
       rows: terminal.viewHeight,
-      onOutput: (bytes) {
-        if (!_disposed) _write(utf8.decode(bytes, allowMalformed: true));
-      },
+      onOutput: writeOutputBytes,
       onEnd: (end) => _onPersistentEnd(connection, end),
       onOpen: (path) {
         if (!_disposed) onOpen?.call(path);
@@ -279,6 +308,7 @@ class TerminalController {
   }
 
   void _onPersistentEnd(DesktopConnection connection, TerminalEnd end) {
+    flushOutput();
     final attachment = _attachment;
     if (attachment != null) _seen = attachment.seen;
     _attachment = null;
@@ -354,27 +384,19 @@ class TerminalController {
 
   /// The older shell, which ends with its stream: a reconnect starts a new one.
   Future<void> _runShell(DesktopConnection connection) async {
-    final handle = await openShell(
-      connection.session,
-      terminal.viewWidth,
-      terminal.viewHeight,
-      (bytes) {
-        if (!_disposed) _write(utf8.decode(bytes, allowMalformed: true));
-      },
-      () {
-        _running = false;
-        _shellHandle = null;
-        _resizeTimer?.cancel();
-        if (_disposed) return;
-        if (connection.session.isConnected()) {
-          onClosed?.call();
-          _fireExit();
-        } else {
-          unawaited(_attemptReconnect());
-        }
-      },
-      closeSession: false,
-    );
+    final handle = await openShell(connection.session, terminal.viewWidth, terminal.viewHeight, writeOutputBytes, () {
+      _running = false;
+      flushOutput();
+      _shellHandle = null;
+      _resizeTimer?.cancel();
+      if (_disposed) return;
+      if (connection.session.isConnected()) {
+        onClosed?.call();
+        _fireExit();
+      } else {
+        unawaited(_attemptReconnect());
+      }
+    }, closeSession: false);
     if (_disposed || !_running) {
       await handle.close();
       return;
@@ -396,6 +418,7 @@ class TerminalController {
     // isn't running, such as one whose shell exited, has nothing to come back to.
     if (_disposed || _shellHandle != null || !_running) return;
     // Suspended even while reattaching, which then stops until [resume].
+    flushOutput();
     _suspended = true;
     final attachment = _attachment;
     if (attachment == null) return;
@@ -562,6 +585,7 @@ class TerminalController {
   }
 
   void clearScreen() {
+    flushOutput();
     terminal.write('\x1b[2J\x1b[3J\x1b[H');
   }
 
@@ -578,6 +602,7 @@ class TerminalController {
   /// [dispose], done once the session is ended or let go of.
   Future<void> close({bool endSession = true}) async {
     if (_disposed) return;
+    flushOutput();
     _disposed = true;
     _running = false;
     _resizeTimer?.cancel();
