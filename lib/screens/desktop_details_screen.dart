@@ -100,6 +100,7 @@ class _MachinePagerState extends State<MachinePager> {
       handle.openSettings = () => setState(() => _showSettings = true);
     }
     _claimOpenTarget(starting: true);
+    _rememberCurrentDesktop();
     _controller = PageController(initialPage: _page);
     OpenTargets.instance.pending.addListener(_claimOpenTarget);
   }
@@ -145,7 +146,11 @@ class _MachinePagerState extends State<MachinePager> {
 
   void _onPageChanged(int page) {
     setState(() => _page = page);
-    final realm = _desktops[page]['realm']?.toString();
+    _rememberCurrentDesktop();
+  }
+
+  void _rememberCurrentDesktop() {
+    final realm = _desktops[_page]['realm']?.toString();
     if (realm != null) unawaited(LastUsedRealmStore.set(realm));
   }
 
