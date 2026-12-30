@@ -213,6 +213,10 @@ class _TerminalTabsViewState extends State<TerminalTabsView> {
 
   /// Lists the sessions running on the desktop, to open one in a tab or end it.
   Future<void> _showTabs() {
+    // Finish pending writes before the sheet builds its preview snapshots.
+    for (final tab in _group.tabs) {
+      tab.controller.flushOutput();
+    }
     return showModalBottomSheet<void>(
       context: context,
       backgroundColor: DeskconnTerminal.bar,
@@ -724,6 +728,14 @@ class _TerminalPaneState extends State<TerminalPane> with WidgetsBindingObserver
     final shown = TickerMode.valuesOf(context).enabled;
     if (shown && !_shown) _focusWhenShown();
     _shown = shown;
+    _updateLinks();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) => _updateLinks();
+
+  void _updateLinks() {
+    _links.enabled = widget.active && _shown && WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
   }
 
   /// Whether the user sees this terminal now: its tab is the one shown, on the screen on top, with
@@ -744,6 +756,7 @@ class _TerminalPaneState extends State<TerminalPane> with WidgetsBindingObserver
   @override
   void didUpdateWidget(TerminalPane oldWidget) {
     super.didUpdateWidget(oldWidget);
+    _updateLinks();
     if (widget.active && !oldWidget.active) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && widget.active && widget.focusOnActivate) _focusNode.requestFocus();

@@ -301,6 +301,58 @@ void main() {
     terminal.dispose();
   });
 
+  testWidgets('busy output defers link scans up to the deadline', (tester) async {
+    final terminal = Terminal();
+    final controller = xterm.TerminalController();
+    var scans = 0;
+    final links = TerminalLinkHighlighter(
+      terminal: terminal,
+      controller: controller,
+      firstVisibleRow: () {
+        scans++;
+        return 0;
+      },
+    );
+    for (var i = 0; i < 5; i++) {
+      expect(scans, 0);
+      terminal.write('a');
+      terminal.write('b');
+      await tester.pump(TerminalLinkHighlighter.settleDelay);
+    }
+    expect(scans, 1);
+    links.dispose();
+    controller.dispose();
+    terminal.dispose();
+  });
+
+  testWidgets('only visible links are scanned and hidden tabs resume with fresh links', (tester) async {
+    final terminal = Terminal()..resize(40, 3);
+    final controller = xterm.TerminalController();
+    var scans = 0;
+    final links = TerminalLinkHighlighter(
+      terminal: terminal,
+      controller: controller,
+      firstVisibleRow: () {
+        scans++;
+        return 1;
+      },
+    );
+    terminal.write('https://old.example\r\nhttps://visible.example\r\n\r\n\r\nhttps://below.example');
+    await tester.pump(TerminalLinkHighlighter.settleDelay);
+    expect(links.ranges, hasLength(1));
+    expect(links.ranges.single!.begin.y, 1);
+    links.enabled = false;
+    terminal.write('more');
+    await tester.pump(const Duration(seconds: 1));
+    expect(scans, 1);
+    links.enabled = true;
+    await tester.pump(TerminalLinkHighlighter.settleDelay);
+    expect(scans, 2);
+    links.dispose();
+    controller.dispose();
+    terminal.dispose();
+  });
+
   test('copied text keeps accents and whole emoji', () {
     final terminal = Terminal()..resize(40, 5);
     terminal.write('cafe\u0301 \u{1F44D}\u{1F3FD} ok\r\nnext');

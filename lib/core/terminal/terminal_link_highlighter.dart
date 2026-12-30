@@ -8,8 +8,7 @@ import 'terminal_theme.dart';
 
 class TerminalLinkHighlighter {
   TerminalLinkHighlighter({required this.terminal, required this.controller, required this.firstVisibleRow}) {
-    terminal.addListener(schedule);
-    schedule();
+    enabled = true;
   }
 
   static const settleDelay = Duration(milliseconds: 100);
@@ -20,31 +19,52 @@ class TerminalLinkHighlighter {
   final int? Function() firstVisibleRow;
 
   final List<TerminalUnderline> _underlines = [];
-  Timer? _settle;
-  Timer? _deadline;
+  bool _enabled = false;
+  Timer? _timer;
+  int _changes = 0;
+
+  set enabled(bool value) {
+    if (_enabled == value) return;
+    _enabled = value;
+    if (value) {
+      terminal.addListener(schedule);
+      _startTimer();
+    } else {
+      terminal.removeListener(schedule);
+      _timer?.cancel();
+      _timer = null;
+      _changes = 0;
+    }
+  }
 
   @visibleForTesting
   List<BufferRange?> get ranges => [for (final underline in _underlines) underline.range];
 
   void schedule() {
-    _settle?.cancel();
-    _settle = Timer(settleDelay, _scan);
-    _deadline ??= Timer(maxDelay, _scan);
+    if (!_enabled) return;
+    _changes++;
+    _startTimer();
   }
 
-  void _cancelTimers() {
-    _settle?.cancel();
-    _deadline?.cancel();
-    _settle = _deadline = null;
+  // Use one timer for a burst instead of restarting a timer on every write.
+  // Let busy output settle, but still refresh links during a long stream.
+  void _startTimer() {
+    _timer ??= Timer.periodic(settleDelay, (timer) {
+      final busy = _changes > 1;
+      _changes = 0;
+      if (busy && settleDelay * timer.tick < maxDelay) return;
+      timer.cancel();
+      _timer = null;
+      _scan();
+    });
   }
 
   void _scan() {
-    _cancelTimers();
     final top = firstVisibleRow();
     if (top == null) return;
     final buffer = terminal.buffer;
     final screen = terminal.viewHeight;
-    final wanted = TerminalLinks.linkRanges(terminal, top - screen, top + 2 * screen).toSet();
+    final wanted = TerminalLinks.linkRanges(terminal, top, top + screen - 1).toSet();
     _underlines.removeWhere((underline) {
       if (wanted.remove(underline.rangeFor(buffer))) return false;
       underline.dispose();
@@ -62,8 +82,7 @@ class TerminalLinkHighlighter {
   }
 
   void dispose() {
-    _cancelTimers();
-    terminal.removeListener(schedule);
+    enabled = false;
     for (final underline in _underlines) {
       underline.dispose();
     }
