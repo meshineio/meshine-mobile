@@ -54,7 +54,7 @@ dependencies:
   app_engine:
     git:
       url: https://github.com/xconnio/deskconn-app-engine
-      path: dart
+      path: packages/renderer-dart
       ref: main
 
 
