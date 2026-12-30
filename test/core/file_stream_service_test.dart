@@ -68,6 +68,7 @@ class _FileChannel implements RPCByteStream {
   var closed = false;
   var remainingWrite = 0;
   final requests = <String>[];
+  final bodies = <Map<String, dynamic>>[];
   final readLengths = <int>[];
 
   void _frame(List<int> payload) {
@@ -130,6 +131,7 @@ class _FileChannel implements RPCByteStream {
     final op = request['op'] as String;
     expect(op, operation);
     requests.add(op);
+    bodies.add(request);
     _reply({
       'ok': true,
       if (op == 'list')
@@ -282,6 +284,31 @@ void main() {
       FileStreamService(_Peer()).uploadFile(file.path, '/', cancelled: () => true),
       throwsA(isA<TransferCancelled>()),
     );
+  });
+
+  test('a folder is made with the mode asked for', () async {
+    final peer = _Peer();
+    await FileStreamService(peer).makeDirectory('.cache/deskconn', 'attachments', mode: 448);
+    final init = peer.channels.single.bodies.single;
+    expect(init['path'], '.cache/deskconn');
+    expect(init['entries'], [
+      {'rel_path': 'attachments', 'size': 0, 'mode': 448, 'is_dir': true},
+    ]);
+    expect(init['target_is_dir_hint'], isTrue, reason: 'so the folder is made in the parent, not as it');
+    expect(peer.channels.single.closed, isTrue);
+  });
+
+  test('an upload may name the file and give its mode', () async {
+    final directory = await Directory.systemTemp.createTemp('file-stream-test-');
+    addTearDown(() => directory.delete(recursive: true));
+    final file = await File('${directory.path}/IMG 1.png').writeAsBytes([1, 2, 3]);
+    final peer = _Peer();
+    await FileStreamService(peer).uploadFile(file.path, '/home/me/a', remoteName: 'x-IMG_1.png', mode: 384);
+    final init = peer.channels.first.bodies.single;
+    expect(init['path'], '/home/me/a/x-IMG_1.png');
+    expect(init['entries'], [
+      {'rel_path': 'x-IMG_1.png', 'size': 3, 'mode': 384, 'is_dir': false},
+    ]);
   });
 
   test('upload retains ready and final acknowledgements received during send', () async {
