@@ -40,10 +40,29 @@ class _FailingSession extends SessionProvider {
     await running.future;
   }
 
+  void know(List<Map<String, dynamic>> machines) {
+    knownMachines = machines;
+    notifyListeners();
+  }
+
   void finish({required bool failed}) {
     restoreFailed = failed;
     running.complete();
   }
+}
+
+class _OpenSession implements Session {
+  @override
+  bool isConnected() => true;
+
+  @override
+  Future<ConnectionPath> path() async => ConnectionPath.routed;
+
+  @override
+  Future<void> close() async {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _Login implements StandaloneLogin {
@@ -99,9 +118,19 @@ void main() {
       OpenTargets.instance.pending.value = null;
     });
 
-    Future<_FailingSession> launch(WidgetTester tester, String lastRealm) async {
+    Future<_FailingSession> launch(
+      WidgetTester tester,
+      String lastRealm, {
+      Duration keyLeft = const Duration(days: 20),
+      Map<String, Object> prefs = const {},
+    }) async {
       final session = _FailingSession();
-      await _pumpBootstrap(tester, session, prefs: {'last_used_realm': lastRealm});
+      final expiry = DateTime.now().add(keyLeft).millisecondsSinceEpoch;
+      await _pumpBootstrap(
+        tester,
+        session,
+        prefs: {'last_used_realm': lastRealm, 'principal_expires_at': '$expiry', ...prefs},
+      );
       await tester.idle();
       expect(login.realms, isEmpty);
       return session;
@@ -130,6 +159,80 @@ void main() {
       await tester.idle();
       await tester.pump();
       expect(tester.widget<MachinePager>(find.byType(MachinePager)).desktop['realm'], 'slow.two');
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('starts while the account still signs in when the last machine is known', (tester) async {
+      final session = await launch(tester, 'early.one');
+      session.know([
+        {'realm': 'early.one', 'name': 'Office'},
+      ]);
+      await tester.idle();
+      expect(login.realms, ['early.one']);
+      expect(find.byType(MachinePager), findsNothing);
+
+      signIn(session, 'early');
+      await tester.idle();
+      await tester.pump();
+      expect(login.realms, ['early.one']);
+      expect(tester.widget<MachinePager>(find.byType(MachinePager)).desktop['realm'], 'early.one');
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('does not start early for a machine that is not among the known ones', (tester) async {
+      final session = await launch(tester, 'other.one');
+      session.know([
+        {'realm': 'other.two', 'name': 'Laptop'},
+      ]);
+      await tester.idle();
+      expect(login.realms, isEmpty);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    for (final (name, keyLeft, prefs) in [
+      ('is due', const Duration(days: 1), <String, Object>{}),
+      ('was interrupted', const Duration(days: 20), <String, Object>{'pending_public_key': 'new'}),
+    ]) {
+      testWidgets('waits for the sign-in when a renewal of the key $name', (tester) async {
+        final session = await launch(tester, 'renew.one', keyLeft: keyLeft, prefs: prefs);
+        session.know([
+          {'realm': 'renew.one', 'name': 'Office'},
+        ]);
+        await tester.idle();
+        expect(login.realms, isEmpty);
+        await tester.pumpWidget(const SizedBox());
+      });
+    }
+
+    testWidgets('does not connect a machine dropped while the key was read', (tester) async {
+      final session = await launch(tester, 'late.gone');
+      session.know([
+        {'realm': 'late.gone', 'name': 'Old'},
+      ]);
+      session.finish(failed: false);
+      await tester.idle();
+      await tester.pump();
+      expect(find.byType(SignInScreen), findsOneWidget);
+      expect(DesktopConnectionManager().activeRealms.value, isNot(contains('late.gone')));
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('lets go of an early connection when the account lost the machine', (tester) async {
+      final session = await launch(tester, 'lost.gone');
+      final manager = DesktopConnectionManager();
+      session.know([
+        {'realm': 'lost.gone', 'name': 'Old'},
+      ]);
+      await tester.idle();
+      expect(login.realms, ['lost.gone']);
+      manager.cacheConnection('lost.gone', DesktopConnection(session: _OpenSession(), isP2P: false));
+      expect(manager.peek('lost.gone'), isNotNull);
+
+      signIn(session, 'lost');
+      await tester.idle();
+      await tester.pump();
+      expect(find.byType(DesktopListScreen), findsOneWidget);
+      expect(manager.peek('lost.gone'), isNull);
       await tester.pumpWidget(const SizedBox());
     });
 

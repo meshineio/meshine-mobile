@@ -420,6 +420,14 @@ class SessionProvider extends ChangeNotifier {
     return null;
   }
 
+  /// Whether signing in is about to replace the key, which ends the sessions opened with it.
+  static Future<bool> keyRenewalDue() async {
+    if (await DeviceIdentity.hasPending()) return true;
+    if (await DeviceIdentity.principalCapped()) return false;
+    final expiresAt = await DeviceIdentity.principalExpiresAt();
+    return expiresAt == null || expiresAt.difference(DateTime.now()) <= _principalRotateThreshold;
+  }
+
   /// Renews the key once it's close to expiry, and returns the session to keep. Renewing ends
   /// the old key's sessions, this one too, possibly before its reply arrives: so the new key
   /// is kept as pending first, and tried whatever the reply.
