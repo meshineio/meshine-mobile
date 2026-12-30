@@ -283,7 +283,10 @@ class _AppBootstrapState extends State<AppBootstrap> {
     _networkSubscription = ConnectivityService().onNetworkChanged.listen((_) {
       if (_recovery != null) _retryRestore();
     });
-    _previewTimer = Timer(_previewAfter, () => setState(() => _previewReady = true));
+    final lastRealm = LastUsedRealmStore.get().catchError((Object _) => null);
+    _previewTimer = Timer(_previewAfter, () async {
+      if (await lastRealm == null && mounted) setState(() => _previewReady = true);
+    });
     ShareService.instance.pendingFiles.addListener(_handlePendingSharedFiles);
 
     final completer = Completer<void>();
@@ -297,7 +300,6 @@ class _AppBootstrapState extends State<AppBootstrap> {
       }
       try {
         final session = context.read<SessionProvider>();
-        final lastRealm = LastUsedRealmStore.get().catchError((Object _) => null);
         await _restoreSession(session);
         _resolveAutoOpenDesktop(session, await lastRealm);
         if (!completer.isCompleted) completer.complete();
