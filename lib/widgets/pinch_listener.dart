@@ -31,29 +31,24 @@ class _PinchListenerState extends State<PinchListener> {
   final Map<int, Offset> _pointers = {};
   double? _startDistance;
 
-  /// The scrollable in [PinchListener.child] that a finger is dragging.
-  BuildContext? _dragged;
+  bool _claimed = false;
 
   double get _distance {
     final points = _pointers.values.take(2).toList();
     return (points[0] - points[1]).distance;
   }
 
-  bool _handleScroll(ScrollNotification notification) {
-    if (notification is ScrollStartNotification && notification.dragDetails != null) {
-      _dragged = notification.context;
-    } else if (notification is ScrollEndNotification) {
-      _dragged = null;
-    }
-    return false;
-  }
-
-  /// Ends a drag that won its gesture before the second finger came down.
-  void _stopScroll() {
-    final dragged = _dragged;
-    if (dragged == null || !dragged.mounted) return;
-    final position = Scrollable.of(dragged).position;
-    position.jumpTo(position.pixels);
+  /// Ends a drag or press that [PinchListener.child] won before the second finger came down.
+  void _claim() {
+    if (!_claimed) setState(() => _claimed = true);
+    final pointers = _pointers.keys.toList();
+    WidgetsBinding.instance.ensureVisualUpdate();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final router = GestureBinding.instance.pointerRouter;
+      for (final pointer in pointers) {
+        router.route(PointerCancelEvent(pointer: pointer, position: _pointers[pointer] ?? Offset.zero));
+      }
+    });
   }
 
   void _start() {
@@ -63,9 +58,9 @@ class _PinchListenerState extends State<PinchListener> {
 
   void _down(PointerDownEvent event) {
     _pointers[event.pointer] = event.position;
-    if (_pointers.length != 2) return;
-    _start();
-    if (widget.claimGesture) _stopScroll();
+    if (_pointers.length < 2) return;
+    if (_pointers.length == 2) _start();
+    if (widget.claimGesture) _claim();
   }
 
   void _move(PointerMoveEvent event) {
@@ -79,6 +74,7 @@ class _PinchListenerState extends State<PinchListener> {
   void _up(PointerEvent event) {
     final measured = _pointers.keys.take(2).contains(event.pointer);
     _pointers.remove(event.pointer);
+    if (_pointers.isEmpty && _claimed) setState(() => _claimed = false);
     if (_startDistance == null) return;
     if (_pointers.length < 2) {
       _startDistance = null;
@@ -92,6 +88,7 @@ class _PinchListenerState extends State<PinchListener> {
   @override
   Widget build(BuildContext context) {
     final listener = Listener(
+      behavior: HitTestBehavior.translucent,
       onPointerDown: _down,
       onPointerMove: _move,
       onPointerUp: _up,
@@ -103,15 +100,34 @@ class _PinchListenerState extends State<PinchListener> {
     );
     if (!widget.claimGesture) return listener;
     return RawGestureDetector(
+      behavior: HitTestBehavior.translucent,
       gestures: {
         _TwoFingerRecognizer: GestureRecognizerFactoryWithHandlers<_TwoFingerRecognizer>(
           _TwoFingerRecognizer.new,
           (_) {},
         ),
       },
-      child: NotificationListener<ScrollNotification>(onNotification: _handleScroll, child: listener),
+      child: ScrollConfiguration(
+        behavior: _claimed
+            ? ScrollConfiguration.of(context).copyWith(physics: const _NoFlingPhysics())
+            : ScrollConfiguration.of(context),
+        child: listener,
+      ),
     );
   }
+}
+
+class _NoFlingPhysics extends ScrollPhysics {
+  const _NoFlingPhysics({super.parent});
+
+  @override
+  _NoFlingPhysics applyTo(ScrollPhysics? ancestor) => _NoFlingPhysics(parent: buildParent(ancestor));
+
+  @override
+  double get minFlingVelocity => double.infinity;
+
+  @override
+  Simulation? createBallisticSimulation(ScrollMetrics position, double velocity) => null;
 }
 
 /// Wins the gesture arena as soon as a second finger is down, and never for one finger.

@@ -1,6 +1,6 @@
 import 'package:deskconn_mobile_app/core/terminal/terminal_links.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:xterm/core.dart';
+import 'package:ghostty_dart_xterm/core.dart';
 
 void main() {
   String? linkIn(String line, String tapOn) {

@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:xterm/xterm.dart';
+import 'package:ghostty_dart_xterm/xterm.dart';
 
 Terminal _terminal() => Terminal(maxLines: 1000)..resize(80, 24);
 
