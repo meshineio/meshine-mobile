@@ -169,7 +169,7 @@ class _FileExplorerScreenState extends State<FileExplorerScreen> {
 
       await _loadInitial();
     } catch (e) {
-      _reportLoadError(_fileErrorMessage(e, 'Could not connect to the desktop.'));
+      _reportLoadError(fileErrorMessage(e, 'Could not connect to the desktop.'));
       _log('initialize failed error=$e');
     }
   }
@@ -294,7 +294,7 @@ class _FileExplorerScreenState extends State<FileExplorerScreen> {
         await _reconnect(path: path, category: category);
         return;
       }
-      _reportLoadError(_fileErrorMessage(e, 'Could not open this folder.'));
+      _reportLoadError(fileErrorMessage(e, 'Could not open this folder.'));
       _log('browse failed path=$path error=$e');
     }
   }
@@ -553,7 +553,9 @@ class _FileExplorerScreenState extends State<FileExplorerScreen> {
         _currentBrowse == null ||
         _currentBrowse!.path == _currentBrowse!.homePath ||
         _currentBrowse!.path == '/' ||
-        _currentBrowse!.path.isEmpty;
+        _currentBrowse!.path.isEmpty ||
+        // Opened at a folder from elsewhere, such as the terminal: back from it returns there.
+        _currentBrowse!.path == widget.initialPath;
     final wantsToLeave = !_selectionMode && !_isSearching && (_currentCategory != null || isAtRoot);
 
     return PopScope(
@@ -1036,7 +1038,7 @@ class _FileExplorerScreenState extends State<FileExplorerScreen> {
     } catch (e) {
       if (mounted) {
         if (dialogShown) Navigator.of(context, rootNavigator: true).pop();
-        _showErrorSnackBar(_fileErrorMessage(e, 'Could not download.'));
+        _showErrorSnackBar(fileErrorMessage(e, 'Could not download.'));
       }
     }
   }
@@ -1160,7 +1162,7 @@ class _FileExplorerScreenState extends State<FileExplorerScreen> {
     } catch (e) {
       if (mounted) {
         nav.pop();
-        _showErrorSnackBar(_fileErrorMessage(e, 'Could not upload.'));
+        _showErrorSnackBar(fileErrorMessage(e, 'Could not upload.'));
       }
     }
   }
@@ -1272,7 +1274,7 @@ class _FileExplorerScreenState extends State<FileExplorerScreen> {
                   await _controller!.rename(oldPath, newPath);
                   _loadPath(_currentBrowse!.path);
                 } catch (e) {
-                  _showErrorSnackBar(_fileErrorMessage(e, 'Could not rename.'));
+                  _showErrorSnackBar(fileErrorMessage(e, 'Could not rename.'));
                 }
               }
             },
@@ -1288,7 +1290,8 @@ class _FileExplorerScreenState extends State<FileExplorerScreen> {
   }
 }
 
-String _fileErrorMessage(Object error, String fallback) {
+/// [fallback], followed by why a file operation failed when the desktop says.
+String fileErrorMessage(Object error, String fallback) {
   final raw = error.toString().toLowerCase();
   if (raw.contains('permission denied')) return '$fallback Permission denied.';
   if (raw.contains('no such file')) return '$fallback It no longer exists.';
@@ -1741,7 +1744,7 @@ class _FilePreviewScreenState extends State<FilePreviewScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(_fileErrorMessage(e, 'Could not download.')),
+            content: Text(fileErrorMessage(e, 'Could not download.')),
             backgroundColor: Theme.of(context).colorScheme.error,
           ),
         );
@@ -1782,7 +1785,7 @@ class _FilePreviewScreenState extends State<FilePreviewScreen> {
         setState(() => _isEditing = false);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(_fileErrorMessage(e, 'Could not open the editor.')),
+            content: Text(fileErrorMessage(e, 'Could not open the editor.')),
             backgroundColor: Theme.of(context).colorScheme.error,
           ),
         );
@@ -1833,7 +1836,7 @@ class _FilePreviewScreenState extends State<FilePreviewScreen> {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text(_fileErrorMessage(e, 'Could not save.')),
+              content: Text(fileErrorMessage(e, 'Could not save.')),
               backgroundColor: Theme.of(context).colorScheme.error,
             ),
           );
@@ -1865,7 +1868,7 @@ class _FilePreviewScreenState extends State<FilePreviewScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(_fileErrorMessage(e, 'Could not save.')),
+            content: Text(fileErrorMessage(e, 'Could not save.')),
             backgroundColor: Theme.of(context).colorScheme.error,
           ),
         );
@@ -1896,7 +1899,7 @@ class _FilePreviewScreenState extends State<FilePreviewScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(_fileErrorMessage(e, 'Could not delete.')),
+            content: Text(fileErrorMessage(e, 'Could not delete.')),
             backgroundColor: Theme.of(context).colorScheme.error,
           ),
         );
@@ -2376,7 +2379,7 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
       );
       setState(() => _ready = true);
     } catch (e) {
-      if (mounted) setState(() => _error = _fileErrorMessage(e, 'Could not play this video.'));
+      if (mounted) setState(() => _error = fileErrorMessage(e, 'Could not play this video.'));
     }
   }
 
@@ -2486,7 +2489,7 @@ class _AudioPreviewState extends State<_AudioPreview> with WidgetsBindingObserve
       await _player.play(BytesSource(bytes));
       if (mounted) setState(() => _loaded = true);
     } catch (e) {
-      if (mounted) setState(() => _error = _fileErrorMessage(e, 'Could not play this audio.'));
+      if (mounted) setState(() => _error = fileErrorMessage(e, 'Could not play this audio.'));
     }
   }
 

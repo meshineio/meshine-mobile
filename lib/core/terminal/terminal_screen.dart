@@ -669,7 +669,8 @@ class _TerminalPaneState extends State<TerminalPane> with WidgetsBindingObserver
     widget.controller
       ..onStarted = _onStarted
       ..onExit = _close
-      ..onError = _onError;
+      ..onError = _onError
+      ..isOnScreen = _isOnScreen;
 
     _log('attached realm=${widget.controller.config.realm} isReady=${widget.controller.isReady}');
   }
@@ -684,6 +685,7 @@ class _TerminalPaneState extends State<TerminalPane> with WidgetsBindingObserver
     // Method tear-offs are equal, not identical.
     if (controller.onExit == _close) controller.onExit = null;
     if (controller.onError == _onError) controller.onError = null;
+    if (controller.isOnScreen == _isOnScreen) controller.isOnScreen = null;
     // Leaving the screen keeps the tab, still attached, in its desktop's TerminalGroup: coming back
     // shows it as it is, and the open terminal keeps the app connected meanwhile (see
     // TerminalGroup). Only closing the tab ends it.
@@ -703,6 +705,15 @@ class _TerminalPaneState extends State<TerminalPane> with WidgetsBindingObserver
     if (shown && !_shown) _focusWhenShown();
     _shown = shown;
   }
+
+  /// Whether the user sees this terminal now: its tab is the one shown, on the screen on top, with
+  /// the app in front.
+  bool _isOnScreen() =>
+      mounted &&
+      widget.active &&
+      _shown &&
+      (ModalRoute.of(context)?.isCurrent ?? true) &&
+      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
 
   void _focusWhenShown() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
