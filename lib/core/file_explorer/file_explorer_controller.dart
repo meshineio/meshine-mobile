@@ -236,6 +236,8 @@ class FileExplorerController {
   Future<void> upload(
     String localFilePath,
     String remoteDir, {
+    String? name,
+    int? mode,
     void Function(int sent, int total)? onProgress,
     bool Function()? cancelled,
   }) async {
@@ -243,7 +245,7 @@ class FileExplorerController {
     final file = File(localFilePath);
     if (!await file.exists()) throw Exception('File not found: $localFilePath');
 
-    final fileName = localFilePath.split('/').last;
+    final fileName = name ?? localFilePath.split('/').last;
     final remoteFilePath = remoteDir.isEmpty || remoteDir == '/' ? '/$fileName' : '$remoteDir/$fileName';
 
     final work = BackgroundWorkItem(
@@ -260,6 +262,8 @@ class FileExplorerController {
         () => fs.uploadFile(
           localFilePath,
           remoteDir,
+          remoteName: name,
+          mode: mode ?? 420,
           onProgress: (sent, total) {
             if (total > 0) BackgroundWork.instance.update(work.id, done: sent, total: total);
             onProgress?.call(sent, total);
@@ -280,6 +284,10 @@ class FileExplorerController {
       _invalidateCache(remoteFilePath);
     }
   }
+
+  /// Creates the folder [name] in [parentDir] with [mode], unless it exists.
+  Future<void> makeDirectory(String parentDir, String name, {required int mode}) =>
+      _fs.makeDirectory(parentDir, name, mode: mode);
 
   Future<void> rename(String oldPath, String newPath) async {
     await _callEncrypted(DeskconnProcedures.deskconndFileRename, {'old_path': oldPath, 'new_path': newPath});

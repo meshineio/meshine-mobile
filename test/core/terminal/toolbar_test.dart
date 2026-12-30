@@ -28,14 +28,51 @@ class _FakeKeys {
 }
 
 void main() {
-  Future<void> pump(WidgetTester tester, _FakeKeys keys, {VoidCallback? onSpeak, bool listening = false}) =>
-      tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Toolbar(controller: keys, onSpeak: onSpeak, speaking: listening, listening: listening),
-          ),
+  Future<void> pump(
+    WidgetTester tester,
+    _FakeKeys keys, {
+    VoidCallback? onSpeak,
+    VoidCallback? onAttach,
+    bool listening = false,
+  }) => tester.pumpWidget(
+    MaterialApp(
+      home: Scaffold(
+        body: Toolbar(
+          controller: keys,
+          onAttach: onAttach,
+          onSpeak: onSpeak,
+          speaking: listening,
+          listening: listening,
         ),
-      );
+      ),
+    ),
+  );
+
+  testWidgets('the paperclip takes the place of Page Down, and the rows keep seven keys', (tester) async {
+    final keys = _FakeKeys();
+    var attached = 0;
+    await pump(tester, keys, onAttach: () => attached++);
+
+    expect(find.text('PGDN'), findsNothing);
+    expect(find.text('DEL'), findsOneWidget);
+    expect(find.byIcon(Icons.attach_file), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('Attach file'));
+    expect(attached, 1);
+    expect(keys.sent, isEmpty);
+
+    final rows = tester.widgetList<Row>(find.byType(Row)).where((row) => row.children.length == 7);
+    expect(rows, hasLength(2));
+  });
+
+  testWidgets('the paperclip leaves the toolbar as tall as Page Down did', (tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await pump(tester, _FakeKeys());
+    final plain = tester.getSize(find.byType(Toolbar)).height;
+    await pump(tester, _FakeKeys(), onAttach: () {});
+    expect(tester.getSize(find.byType(Toolbar)).height, plain);
+  });
 
   testWidgets('the mic takes the place of Page Up and the slash key stays', (tester) async {
     final keys = _FakeKeys();

@@ -176,9 +176,32 @@ class FileStreamService {
     if (workerError != null) throw workerError!;
   }
 
+  /// Creates the folder [name] in [parentDir] with [mode], and the folders leading to it with the
+  /// same mode, unless they exist: those are left as they are.
+  Future<void> makeDirectory(String parentDir, String name, {required int mode}) async {
+    final initChannel = await _openChannel('init');
+    try {
+      await initChannel.request({
+        'op': 'init',
+        'path': parentDir,
+        'entries': [
+          {'rel_path': name, 'size': 0, 'mode': mode, 'is_dir': true},
+        ],
+        'source_is_dir': true,
+        'target_is_dir_hint': true,
+      });
+    } finally {
+      await initChannel.close();
+    }
+  }
+
+  /// Uploads [localPath] into [remoteDir], as [remoteName] (by default its own name), with [mode]
+  /// (by default 0644) if the file is new.
   Future<void> uploadFile(
     String localPath,
     String remoteDir, {
+    String? remoteName,
+    int mode = 420,
     int numWorkers = _defaultParallelWorkers,
     void Function(int sent, int total)? onProgress,
     // Asked between chunks: once true, the upload stops with TransferCancelled, leaving the file
@@ -187,7 +210,7 @@ class FileStreamService {
   }) async {
     final file = File(localPath);
     final size = await file.length();
-    final fileName = localPath.split('/').last;
+    final fileName = remoteName ?? localPath.split('/').last;
     final remotePath = remoteDir.isEmpty || remoteDir == '/' ? '/$fileName' : '$remoteDir/$fileName';
 
     final initChannel = await _openChannel('init');
@@ -196,7 +219,7 @@ class FileStreamService {
         'op': 'init',
         'path': remotePath,
         'entries': [
-          {'rel_path': fileName, 'size': size, 'mode': 420, 'is_dir': false},
+          {'rel_path': fileName, 'size': size, 'mode': mode, 'is_dir': false},
         ],
         'source_is_dir': false,
         'target_is_dir_hint': false,

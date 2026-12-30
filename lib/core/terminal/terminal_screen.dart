@@ -17,8 +17,10 @@ import 'package:ghostty_dart_xterm/ui.dart' as xterm show SelectionMode, Termina
 
 import 'package:deskconn_mobile_app/core/port_forward/localhost_link.dart';
 import 'package:deskconn_mobile_app/core/port_forward/port_forward_controller.dart';
+import 'attachment_strip.dart';
 import 'smooth_terminal_scroll.dart';
 import 'speech_input.dart';
+import 'terminal_attachments.dart';
 import 'terminal_controller.dart';
 import 'terminal_launcher.dart';
 import 'terminal_session_store.dart';
@@ -886,10 +888,12 @@ class _TerminalPaneState extends State<TerminalPane> with WidgetsBindingObserver
                       onSend: (text) => _sendSpeech(text, enter: true),
                       onClose: _closeSpeech,
                     ),
+                  AttachmentStrip(attachments: widget.controller.attachments),
                   ListenableBuilder(
                     listenable: _speech ?? _noSpeech,
                     builder: (context, _) => Toolbar(
                       controller: widget.controller,
+                      onAttach: _attach,
                       onSpeak: _onMicKey,
                       speaking: _speech != null,
                       listening: _speech?.listening ?? false,
@@ -1226,6 +1230,30 @@ class _TerminalPaneState extends State<TerminalPane> with WidgetsBindingObserver
   }
 
   bool _releasesLinkForwards = false;
+
+  /// Uploads files picked on this device to the desktop, to paste their paths at the cursor.
+  Future<void> _attach() async {
+    final attachments = widget.controller.attachments;
+    if (attachments.busy) {
+      ScaffoldMessenger.maybeOf(
+        context,
+      )?.showSnackBar(const SnackBar(content: Text('Wait for the attachment being sent, or cancel it, first.')));
+      return;
+    }
+    final List<AttachmentFile> files;
+    try {
+      files = await pickAttachments(context, desktopName: widget.controller.config.desktopName);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text('Couldn\'t pick a file: $e')));
+      }
+      return;
+    }
+    if (files.isEmpty) return;
+    // The paths go to this tab's terminal, even if another is shown by the time they're up.
+    unawaited(attachments.send(files));
+    _focusWhenShown();
+  }
 
   /// The speech box's state while it's open.
   SpeechInputController? _speech;

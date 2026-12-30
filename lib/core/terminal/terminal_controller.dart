@@ -12,6 +12,7 @@ import 'package:deskconn_mobile_app/core/network/connectivity_service.dart';
 import 'key_repeat_limit.dart';
 import 'shell_stream.dart';
 import 'terminal_background_service.dart';
+import 'terminal_attachments.dart';
 import 'terminal_links.dart';
 import 'terminal_session_store.dart';
 import 'terminal_stream.dart';
@@ -49,6 +50,16 @@ class TerminalController {
   bool Function()? isOnScreen;
 
   bool get onScreen => isOnScreen?.call() ?? false;
+
+  /// Files sent from this device, whose paths are pasted into this terminal, whichever tab is shown
+  /// by then.
+  late final TerminalAttachments attachments = TerminalAttachments(
+    uploader: DesktopAttachmentUploader(config.realm),
+    paste: (text) {
+      if (!_disposed) terminal.paste(text);
+    },
+    describeError: (e) => attachmentErrorMessage(e, config.desktopName),
+  );
   bool ctrl = false;
   bool alt = false;
   bool _runningValue = false;
@@ -606,6 +617,7 @@ class TerminalController {
     _disposed = true;
     _running = false;
     _resizeTimer?.cancel();
+    attachments.cancel();
     final handle = _shellHandle;
     _shellHandle = null;
     final attachment = _attachment;

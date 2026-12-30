@@ -9,7 +9,7 @@ class Toolbar extends StatefulWidget {
   final dynamic controller;
 
   /// Opens or closes the speech box. The mic key takes the place of Page Up, which is rarely
-  /// needed on a phone, where swiping scrolls; Page Down stays.
+  /// needed on a phone, where swiping scrolls.
   final VoidCallback? onSpeak;
 
   /// Whether the speech box is open, which lights the mic key.
@@ -18,11 +18,16 @@ class Toolbar extends StatefulWidget {
   /// Whether the phone is listening, which also makes the mic key pulse.
   final bool listening;
 
+  /// Opens the sheet to attach a file. The paperclip takes the place of Page Down, which swiping
+  /// does on a phone, as it does for Page Up.
+  final VoidCallback? onAttach;
+
   final bool shown;
 
   const Toolbar({
     super.key,
     required this.controller,
+    this.onAttach,
     this.onSpeak,
     this.speaking = false,
     this.listening = false,
@@ -112,7 +117,9 @@ class _ToolbarState extends State<Toolbar> {
                     key("←", () => widget.controller.sendArrowLeft(), icon: Icons.arrow_back, repeats: true),
                     key("↓", () => widget.controller.sendArrowDown(), icon: Icons.arrow_downward, repeats: true),
                     key("→", () => widget.controller.sendArrowRight(), icon: Icons.arrow_forward, repeats: true),
-                    key("PGDN", () => send("\x1b[6~")),
+                    widget.onAttach == null
+                        ? key("PGDN", () => send("\x1b[6~"))
+                        : key("Attach file", widget.onAttach!, icon: Icons.attach_file),
                   ],
                 ),
               ],
@@ -294,7 +301,11 @@ class _KeyButtonState extends State<_KeyButton> with SingleTickerProviderStateMi
                 alignment: Alignment.center,
                 children: [
                   ExcludeSemantics(
-                    child: Opacity(opacity: 0, child: Text(widget.label, style: DeskconnText.label)),
+                    // One line, so a long label such as "Attach file" doesn't make the row taller.
+                    child: Opacity(
+                      opacity: 0,
+                      child: Text(widget.label, maxLines: 1, softWrap: false, style: DeskconnText.label),
+                    ),
                   ),
                   _pulsing(
                     Icon(
