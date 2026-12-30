@@ -75,6 +75,9 @@ class FileExplorerController {
     });
   }
 
+  /// What [path] is, a folder, file or link, without listing a folder's entries.
+  Future<FileBrowseResult> stat(String path) => browse(path, limit: 1);
+
   /// media-app serves the index with its own keys, not deskconnd's.
   Future<FileBrowseResult> index(String category) async {
     final result = await SessionEncryption.media(session).call(
@@ -163,24 +166,30 @@ class FileExplorerController {
 
   /// Fetches [path] without counting it as background work, for a caller that tracks the
   /// download itself (see downloadToPhone).
-  Future<Uint8List> fetchBytes(String path, {void Function(int received, int total)? onProgress}) async {
+  Future<Uint8List> fetchBytes(
+    String path, {
+    void Function(int received, int total)? onProgress,
+    bool Function()? cancelled,
+  }) async {
     final tempFile = File('${(await getTemporaryDirectory()).path}/.dl_${DateTime.now().microsecondsSinceEpoch}');
     final raf = await tempFile.open(mode: FileMode.write);
     try {
-      await _fs.downloadFile(
-        path,
-        raf,
-        onProgress: (received, total) {
-          if (total > 0) onProgress?.call(received, total);
-        },
-      );
-    } finally {
-      await raf.close();
-    }
-    try {
+      try {
+        await _fs.downloadFile(
+          path,
+          raf,
+          onProgress: (received, total) {
+            if (total > 0) onProgress?.call(received, total);
+          },
+          cancelled: cancelled,
+        );
+      } finally {
+        await raf.close();
+      }
       return await tempFile.readAsBytes();
     } finally {
-      unawaited(tempFile.delete());
+      // Also when the download failed or was cancelled part way.
+      unawaited(tempFile.delete().catchError((Object _) => tempFile));
     }
   }
 

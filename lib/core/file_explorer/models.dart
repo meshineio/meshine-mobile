@@ -84,12 +84,22 @@ class FileBrowseResult {
   final String? nextCursor;
   final bool hasMore;
 
+  /// What [path] itself is: browsing a file or a link describes it, without entries.
+  final bool isDir;
+  final int size;
+  final bool isSymlink;
+  final String? linkTarget;
+
   FileBrowseResult({
     required this.path,
     required this.homePath,
     required this.entries,
     this.nextCursor,
     this.hasMore = false,
+    this.isDir = true,
+    this.size = 0,
+    this.isSymlink = false,
+    this.linkTarget,
   });
 
   factory FileBrowseResult.fromJson(Map<String, dynamic> json) {
@@ -101,6 +111,11 @@ class FileBrowseResult {
           [],
       nextCursor: json['next_cursor'] is String ? json['next_cursor'] as String : null,
       hasMore: _toBool(json['has_more']),
+      // Desktops that don't say only browse folders.
+      isDir: json.containsKey('is_dir') ? _toBool(json['is_dir']) : true,
+      size: _toInt(json['size']),
+      isSymlink: _toBool(json['is_symlink']),
+      linkTarget: json['link_target'] is String ? json['link_target'] as String : null,
     );
   }
 }

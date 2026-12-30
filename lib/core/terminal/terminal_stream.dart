@@ -1,9 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
-import 'dart:typed_data';
 
 import 'package:deskconn_mobile_app/core/wamp/core_client.dart';
+import 'package:flutter/foundation.dart';
 
 import 'shell_wire.dart';
 
@@ -114,7 +114,8 @@ class TerminalAttachment {
 
 /// Creates a session, or attaches to [attach] with [token] and [since], and serves its output to
 /// [onOutput] until [onEnd]. A new session's snapshot is not shown; a reattach's is, as it
-/// redraws the screen. [takeover] attaches to a session another device has open, which then lets
+/// redraws the screen. [onOpen] gets each file or folder the desktop asks this device to open
+/// (`desk open`), by its absolute path on the desktop. [takeover] attaches to a session another device has open, which then lets
 /// go of it.
 Future<TerminalAttachment> openTerminalSession(
   Session session, {
@@ -126,6 +127,7 @@ Future<TerminalAttachment> openTerminalSession(
   required int rows,
   required void Function(Uint8List data) onOutput,
   required void Function(TerminalEnd end) onEnd,
+  void Function(String path)? onOpen,
 }) async {
   final (wire, reply) = await ShellWire.request(session, terminalStreamProcedure, {
     'op': attach == null ? 'create' : 'attach',
@@ -174,6 +176,8 @@ Future<TerminalAttachment> openTerminalSession(
           end = TerminalEnd.displaced;
           break;
         }
+        final open = terminalOpenPath(msg);
+        if (open != null) onOpen?.call(open);
       }
     } catch (_) {
       // The stream ended: the connection dropped, or this side detached.
@@ -187,6 +191,15 @@ Future<TerminalAttachment> openTerminalSession(
 
   attachment._ping = Timer.periodic(_pingInterval, (_) => wire.sendControl({'op': 'ping'}));
   return attachment;
+}
+
+/// The path an `open` message asks to open, absolute on the desktop (which may be Windows), or
+/// else null. It isn't answered.
+@visibleForTesting
+String? terminalOpenPath(Map<String, dynamic> msg) {
+  final path = msg['path'];
+  if (msg['op'] != 'open' || path is! String || path.isEmpty) return null;
+  return path;
 }
 
 /// A session running on the desktop.

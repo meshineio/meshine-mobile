@@ -2,6 +2,14 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+/// A transfer stopped because the user cancelled it.
+class TransferCancelled implements Exception {
+  const TransferCancelled();
+
+  @override
+  String toString() => 'Cancelled';
+}
+
 /// What a piece of [BackgroundWork] is.
 enum BackgroundWorkKind { terminal, portForward, upload, download }
 
@@ -122,18 +130,23 @@ class BackgroundWork {
     ];
   }
 
-  /// Runs [work] as a [BackgroundWorkItem], removed once it ends either way.
+  /// Runs [work] as a [BackgroundWorkItem], removed once it ends either way. Work the user
+  /// cancelled ([TransferCancelled]) ends without a notice, as the user knows.
   Future<T> track<T>(BackgroundWorkItem item, Future<T> Function() work) async {
     add(item);
     var succeeded = false;
+    var cancelled = false;
     try {
       final result = await work();
       succeeded = true;
       return result;
+    } on TransferCancelled {
+      cancelled = true;
+      rethrow;
     } finally {
       final last = items.value.where((existing) => existing.id == item.id).firstOrNull ?? item;
       remove(item.id);
-      _finished.add((item: last, succeeded: succeeded));
+      if (!cancelled) _finished.add((item: last, succeeded: succeeded));
     }
   }
 

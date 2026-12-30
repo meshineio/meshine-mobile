@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:cryptography/dart.dart';
+import 'package:deskconn_mobile_app/core/background/background_work.dart';
 import 'package:deskconn_mobile_app/core/wamp/core_webrtc.dart' as rtc;
 import 'package:deskconn_mobile_app/core/wamp/file_stream_service.dart';
 import 'package:deskconn_mobile_app/core/wamp/core_client.dart' hide Invocation;
@@ -218,6 +219,30 @@ void main() {
     expect(await file.readAsBytes(), contents);
     expect(progress, contents.length);
     expect(peer.channels.expand((channel) => channel.readLengths), everyElement(lessThanOrEqualTo(1024 * 1024)));
+    expect(peer.channels.every((channel) => channel.closed), isTrue);
+  });
+
+  test('a cancelled download stops between chunks and closes its streams', () async {
+    final directory = await Directory.systemTemp.createTemp('file-stream-test-');
+    addTearDown(() => directory.delete(recursive: true));
+    final destination = await File('${directory.path}/download').open(mode: FileMode.write);
+    addTearDown(destination.close);
+    final peer = _Peer(Uint8List(8 * 1024 * 1024));
+    var received = 0;
+    var cancel = false;
+    await expectLater(
+      FileStreamService(peer).downloadFile(
+        '/large-file',
+        destination,
+        onProgress: (done, total) {
+          received = done;
+          if (done >= 1024 * 1024) cancel = true;
+        },
+        cancelled: () => cancel,
+      ),
+      throwsA(isA<TransferCancelled>()),
+    );
+    expect(received, lessThan(8 * 1024 * 1024));
     expect(peer.channels.every((channel) => channel.closed), isTrue);
   });
 

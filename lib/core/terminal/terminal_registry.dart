@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../background/background_work.dart';
 import '../wamp/desktop_connection_manager.dart';
 import 'terminal_controller.dart';
+import 'terminal_opens.dart';
 
 class TerminalTab {
   final String id;
@@ -64,6 +65,11 @@ class TerminalGroup extends ChangeNotifier {
     // stops running leaves the notification.
     controller.activity.addListener(notifyListeners);
     controller.addExitListener(() => closeTab(tab.id));
+    // Opened straight away from the terminal the user is looking at, else offered by a banner.
+    controller.onOpen = (path) => TerminalOpens.instance.receive(
+      TerminalOpenRequest(config: controller.config, path: path),
+      onScreen: controller.onScreen,
+    );
     _tabs.add(tab);
     _activeId = tab.id;
     notifyListeners();

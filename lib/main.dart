@@ -40,6 +40,8 @@ import 'package:deskconn_mobile_app/core/update/update_service.dart';
 import 'package:deskconn_mobile_app/firebase_options.dart';
 import 'package:deskconn_mobile_app/widgets/dismiss_keyboard_on_tap.dart';
 import 'package:provider/provider.dart';
+import 'package:deskconn_mobile_app/core/terminal/terminal_opens.dart';
+import 'package:deskconn_mobile_app/screens/terminal_open.dart';
 
 final navigatorKey = GlobalKey<NavigatorState>();
 final scaffoldMessengerKey = GlobalKey<ScaffoldMessengerState>();
@@ -58,6 +60,11 @@ Future<void> main() async {
   PlatformDispatcher.instance.onError = (error, stack) {
     FirebaseCrashlytics.instance.recordError(error, stack, fatal: true);
     return true;
+  };
+
+  TerminalOpens.instance.opener = (request) async {
+    final navigator = navigatorKey.currentState;
+    if (navigator != null) await openFromTerminal(navigator, request);
   };
 
   const MethodChannel('deskconn/shell_notification').setMethodCallHandler((call) async {
@@ -136,7 +143,17 @@ class DeskconnApp extends StatelessWidget {
 
                 return AnnotatedRegion<SystemUiOverlayStyle>(
                   value: DeskconnSystemUi.overlayStyle(brightness),
-                  child: AppLifetime(navigatorKey: navigatorKey, child: child ?? const SizedBox.shrink()),
+                  child: AppLifetime(
+                    navigatorKey: navigatorKey,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        child ?? const SizedBox.shrink(),
+                        // Over every screen: what the terminals asked to open meanwhile.
+                        TerminalOpenBanner(opens: TerminalOpens.instance),
+                      ],
+                    ),
+                  ),
                 );
               },
               home: const AppBootstrap(),

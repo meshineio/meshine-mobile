@@ -39,6 +39,14 @@ class TerminalController {
   void Function(Object error)? onError;
   void Function()? onReconnecting;
   void Function()? onReconnected;
+
+  /// Gets each file or folder the desktop asks to open from this terminal (`desk open`).
+  void Function(String path)? onOpen;
+
+  /// Whether a screen shows this terminal to the user now, set by the screen that shows it.
+  bool Function()? isOnScreen;
+
+  bool get onScreen => isOnScreen?.call() ?? false;
   bool ctrl = false;
   bool alt = false;
   bool _runningValue = false;
@@ -233,6 +241,9 @@ class TerminalController {
         if (!_disposed) _write(utf8.decode(bytes, allowMalformed: true));
       },
       onEnd: (end) => _onPersistentEnd(connection, end),
+      onOpen: (path) {
+        if (!_disposed) onOpen?.call(path);
+      },
     );
     _persistent = true;
     if (_disposed || !_running) {

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import '../background/background_work.dart';
 import 'core_client.dart';
 import 'rpc_stream.dart';
 
@@ -119,6 +120,8 @@ class FileStreamService {
     RandomAccessFile destination, {
     int numWorkers = _defaultParallelWorkers,
     void Function(int received, int total)? onProgress,
+    // Asked between chunks: once true, the download stops with TransferCancelled.
+    bool Function()? cancelled,
   }) async {
     final listChannel = await _openChannel('list');
     final Map<String, dynamic> listResp;
@@ -150,6 +153,7 @@ class FileStreamService {
       final worker = await _openChannel('read');
       try {
         while (workerError == null) {
+          if (cancelled?.call() ?? false) throw const TransferCancelled();
           if (nextIndex >= offsets.length) return;
           final offset = offsets[nextIndex++];
           final length = min(_downloadChunkSize, size - offset);
