@@ -12,6 +12,7 @@ import 'package:deskconn_mobile_app/providers/session_provider.dart';
 import 'package:deskconn_mobile_app/theme/type_scale.dart';
 import 'package:deskconn_mobile_app/widgets/app_card.dart';
 import 'package:flutter/material.dart';
+import 'package:deskconn_mobile_app/core/background/background_work.dart';
 import 'package:provider/provider.dart';
 
 class ShareUploadScreen extends StatefulWidget {
@@ -31,6 +32,9 @@ class _ShareUploadScreenState extends State<ShareUploadScreen> {
   bool _connecting = false;
   bool _loadingPath = false;
   bool _uploading = false;
+
+  /// The user cancelled the uploads: the one under way stops, and the rest don't start.
+  bool _cancelling = false;
   int _uploadIndex = 0;
   double _fileProgress = 0;
   bool _showHiddenDirs = false;
@@ -177,6 +181,10 @@ class _ShareUploadScreenState extends State<ShareUploadScreen> {
     return dir == '/' || dir.isEmpty ? '/${entry.name}' : '$dir/${entry.name}';
   }
 
+  void _cancel() {
+    if (_uploading && !_cancelling) setState(() => _cancelling = true);
+  }
+
   Future<void> _uploadHere() async {
     final controller = _controller;
     final remoteDir = _browse?.path;
@@ -189,11 +197,14 @@ class _ShareUploadScreenState extends State<ShareUploadScreen> {
 
     setState(() {
       _uploading = true;
+      _cancelling = false;
       _uploadIndex = 0;
       _fileProgress = 0;
       _error = null;
     });
 
+    // Uploaded in full, and kept on the desktop even if the rest are cancelled.
+    var uploaded = 0;
     try {
       for (var i = 0; i < widget.files.length; i++) {
         final file = widget.files[i];
@@ -209,13 +220,25 @@ class _ShareUploadScreenState extends State<ShareUploadScreen> {
             if (!mounted || total <= 0) return;
             setState(() => _fileProgress = (sent / total).clamp(0.0, 1.0));
           },
+          cancelled: () => _cancelling,
         );
+        uploaded++;
+        if (_cancelling && uploaded < widget.files.length) throw const TransferCancelled();
       }
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(widget.files.length == 1 ? '${widget.files.first.name} uploaded' : 'Files uploaded')),
       );
       Navigator.of(context).pop();
+    } on TransferCancelled {
+      // The files uploaded in full stay; the one cancelled part way is deleted. The user may pick
+      // another folder, or close.
+      if (!mounted) return;
+      setState(() {
+        _uploading = false;
+        _cancelling = false;
+        _error = uploaded == 0 ? null : 'Cancelled after uploading $uploaded of ${widget.files.length} files.';
+      });
     } catch (e) {
       final realm = _desktop?['realm']?.toString();
       if (realm != null && DesktopConnectionManager().isDeadSessionError(controller.session, e)) {
@@ -255,7 +278,7 @@ class _ShareUploadScreenState extends State<ShareUploadScreen> {
                         _error = null;
                       });
                     },
-              onClose: _uploading ? null : () => Navigator.of(context).pop(),
+              onClose: _uploading ? _cancel : () => Navigator.of(context).pop(),
             ),
             const Divider(height: 1),
             Flexible(child: _selectingDesktop ? _buildDesktopPicker() : _buildFolderPicker()),
@@ -378,11 +401,14 @@ class _ShareUploadScreenState extends State<ShareUploadScreen> {
           const SizedBox(height: 8),
           if (_uploading) LinearProgressIndicator(value: _fileProgress),
           if (_uploading) const SizedBox(height: 8),
-          FilledButton.icon(
-            onPressed: _controller == null || _browse == null || _uploading ? null : _uploadHere,
-            icon: const Icon(Icons.cloud_upload_outlined),
-            label: Text(_uploading ? 'Uploading...' : 'Upload here'),
-          ),
+          if (_uploading)
+            OutlinedButton(onPressed: _cancelling ? null : _cancel, child: Text(_cancelling ? 'Cancelling…' : 'Cancel'))
+          else
+            FilledButton.icon(
+              onPressed: _controller == null || _browse == null ? null : _uploadHere,
+              icon: const Icon(Icons.cloud_upload_outlined),
+              label: const Text('Upload here'),
+            ),
         ],
       ),
     );

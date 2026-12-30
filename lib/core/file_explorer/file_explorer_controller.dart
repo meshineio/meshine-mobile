@@ -230,7 +230,15 @@ class FileExplorerController {
     }
   }
 
-  Future<void> upload(String localFilePath, String remoteDir, {void Function(int sent, int total)? onProgress}) async {
+  /// Uploads a file into [remoteDir]. Once [cancelled] is set it stops, with TransferCancelled,
+  /// and deletes what it wrote: the desktop creates the file at its full size before any of it
+  /// arrives.
+  Future<void> upload(
+    String localFilePath,
+    String remoteDir, {
+    void Function(int sent, int total)? onProgress,
+    bool Function()? cancelled,
+  }) async {
     final fs = _fs;
     final file = File(localFilePath);
     if (!await file.exists()) throw Exception('File not found: $localFilePath');
@@ -246,18 +254,31 @@ class FileExplorerController {
       notifyWhenDone: true,
     );
     // An upload keeps the desktop connected even if the user leaves the app meanwhile.
-    await BackgroundWork.instance.track(
-      work,
-      () => fs.uploadFile(
-        localFilePath,
-        remoteDir,
-        onProgress: (sent, total) {
-          if (total > 0) BackgroundWork.instance.update(work.id, done: sent, total: total);
-          onProgress?.call(sent, total);
-        },
-      ),
-    );
-    _invalidateCache(remoteFilePath);
+    try {
+      await BackgroundWork.instance.track(
+        work,
+        () => fs.uploadFile(
+          localFilePath,
+          remoteDir,
+          onProgress: (sent, total) {
+            if (total > 0) BackgroundWork.instance.update(work.id, done: sent, total: total);
+            onProgress?.call(sent, total);
+          },
+          cancelled: cancelled,
+        ),
+      );
+    } on TransferCancelled {
+      // A file of the same name that was there is gone either way: the desktop emptied it as the
+      // upload began.
+      try {
+        await delete(remoteFilePath);
+      } catch (_) {
+        // Left part written: the user sees it, and can delete it, in Files.
+      }
+      rethrow;
+    } finally {
+      _invalidateCache(remoteFilePath);
+    }
   }
 
   Future<void> rename(String oldPath, String newPath) async {

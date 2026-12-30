@@ -13,6 +13,7 @@ import 'package:deskconn_mobile_app/core/wamp/desktop_connection_manager.dart';
 import 'package:deskconn_mobile_app/screens/file_explorer_screen.dart';
 import 'package:deskconn_mobile_app/screens/manifest_app_screen.dart';
 import 'package:deskconn_mobile_app/screens/text_editor_screen.dart';
+import 'package:deskconn_mobile_app/widgets/transfer_dialog.dart';
 
 /// How this app opens a file a desktop's terminal sent it.
 enum TerminalOpenKind {
@@ -163,16 +164,7 @@ Future<SavedDownload?> _download(
   FileBrowseResult info,
 ) async {
   final name = request.name;
-  final progress = ValueNotifier<double?>(null);
-  final cancelling = ValueNotifier<bool>(false);
-  DialogRoute<void>? dialog;
-  // Removed by itself, not popped: another route may be on top of it by then.
-  void closeDialog() {
-    final route = dialog;
-    dialog = null;
-    if (route != null && route.isActive && navigator.mounted) navigator.removeRoute(route);
-  }
-
+  final dialog = TransferDialog(navigator, title: name, action: 'Downloading to open it on this phone');
   try {
     final saved = await downloadToPhone(
       navigator.context,
@@ -183,30 +175,18 @@ Future<SavedDownload?> _download(
         info.path,
         onProgress: (received, total) {
           onProgress(received, total);
-          progress.value = total > 0 ? received / total : null;
+          dialog.update(received, total);
         },
-        cancelled: () => cancelling.value,
+        cancelled: () => dialog.cancelled,
       ),
-      onDownloading: () {
-        final route = dialog = DialogRoute<void>(
-          context: navigator.context,
-          barrierDismissible: false,
-          builder: (_) => _DownloadDialog(
-            name: name,
-            progress: progress,
-            cancelling: cancelling,
-            onCancel: () => cancelling.value = true,
-          ),
-        );
-        unawaited(navigator.push(route));
-      },
+      onDownloading: dialog.show,
     );
     // Cancelled as the last of it arrived: saved, but not to be opened.
-    return cancelling.value ? null : saved;
+    return dialog.cancelled ? null : saved;
   } on TransferCancelled {
     return null;
   } catch (e) {
-    closeDialog();
+    dialog.close();
     if (navigator.mounted) {
       ScaffoldMessenger.maybeOf(
         navigator.context,
@@ -214,8 +194,7 @@ Future<SavedDownload?> _download(
     }
     return null;
   } finally {
-    // The notifiers aren't disposed: the dialog may still be closing.
-    closeDialog();
+    dialog.close();
   }
 }
 
@@ -242,51 +221,6 @@ Future<void> _openWithDeviceApp(
     await SharePlus.instance.share(ShareParams(files: [XFile(saved.path)], sharePositionOrigin: origin));
   } catch (_) {
     say('No app on this device can open $name. It\'s saved in the app\'s Downloads.');
-  }
-}
-
-class _DownloadDialog extends StatelessWidget {
-  const _DownloadDialog({required this.name, required this.progress, required this.cancelling, required this.onCancel});
-
-  final String name;
-  final ValueNotifier<double?> progress;
-  final ValueNotifier<bool> cancelling;
-  final VoidCallback onCancel;
-
-  @override
-  Widget build(BuildContext context) {
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, _) {
-        // Back cancels, as the button does.
-        if (!didPop) onCancel();
-      },
-      child: AlertDialog(
-        title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15)),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            ValueListenableBuilder<double?>(
-              valueListenable: progress,
-              builder: (_, value, _) => LinearProgressIndicator(value: value),
-            ),
-            const SizedBox(height: 10),
-            ValueListenableBuilder<bool>(
-              valueListenable: cancelling,
-              builder: (_, cancelling, _) => Text(cancelling ? 'Cancelling…' : 'Downloading to open it on this phone…'),
-            ),
-          ],
-        ),
-        actions: [
-          ValueListenableBuilder<bool>(
-            valueListenable: cancelling,
-            builder: (_, cancelling, _) =>
-                TextButton(onPressed: cancelling ? null : onCancel, child: const Text('Cancel')),
-          ),
-        ],
-      ),
-    );
   }
 }
 
