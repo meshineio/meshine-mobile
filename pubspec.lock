@@ -44,9 +44,9 @@ packages:
   app_engine:
     dependency: "direct main"
     description:
-      path: dart
+      path: "packages/renderer-dart"
       ref: main
-      resolved-ref: c9d56f161b5c5cc378c050371d0dac5fea79017b
+      resolved-ref: "038178f3586e01aaafb6fb81f3ea819d77373a22"
       url: "https://github.com/xconnio/deskconn-app-engine"
     source: git
     version: "0.1.0"
