@@ -117,6 +117,22 @@ void main() {
       session.finish(failed: false);
     }
 
+    testWidgets('a slow restore opens the saved machine without previewing the grid', (tester) async {
+      final session = await launch(tester, 'slow.two');
+      session.knownMachines = [
+        {'realm': 'slow.two', 'name': 'Laptop'},
+      ];
+      await tester.pump(const Duration(seconds: 2));
+      expect(find.byType(RestoringMachinesScreen), findsNothing);
+      expect(find.byType(DesktopListScreen), findsNothing);
+
+      signIn(session, 'slow');
+      await tester.idle();
+      await tester.pump();
+      expect(tester.widget<MachinePager>(find.byType(MachinePager)).desktop['realm'], 'slow.two');
+      await tester.pumpWidget(const SizedBox());
+    });
+
     testWidgets('starts before the desktop screen, which joins the same connection', (tester) async {
       final session = await launch(tester, 'ahead.one');
       signIn(session, 'ahead');
@@ -266,7 +282,7 @@ void main() {
       ..knownMachines = [
         {'realm': 'one', 'name': 'Office'},
       ];
-    await _pumpBootstrap(tester, session);
+    await _pumpBootstrap(tester, session, prefs: {'last_used_realm': 'one'});
     session.finish(failed: true);
     await tester.pump();
     await tester.pump();
