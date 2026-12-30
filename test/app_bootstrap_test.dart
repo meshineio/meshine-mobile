@@ -234,20 +234,22 @@ void main() {
     await tester.pump(const Duration(milliseconds: 1100));
     expect(find.text('Office'), findsOneWidget);
     expect(find.text('Laptop'), findsOneWidget);
-    expect(find.text('Connecting…'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
     expect(find.byTooltip('Connecting…'), findsNWidgets(2));
     final taps = tester.widgetList<InkWell>(find.descendant(of: find.byType(GridView), matching: find.byType(InkWell)));
     expect(taps, isNotEmpty);
     expect(taps.every((ink) => ink.onTap == null && ink.onLongPress == null), isTrue);
 
-    await tester.pump(const Duration(seconds: 4));
+    await tester.pump(const Duration(seconds: 3));
+    expect(find.byType(RestoringMachinesScreen), findsOneWidget);
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(RestoringMachinesScreen), findsNothing);
     expect(find.text('Try again'), findsOneWidget);
 
     session.finish(failed: true);
     await tester.pump();
     await tester.pump();
-    expect(find.text('Office'), findsOneWidget);
-    expect(find.byTooltip('Offline'), findsNWidgets(2));
+    expect(find.byType(RestoringMachinesScreen), findsNothing);
     expect(find.textContaining('You are still signed in'), findsOneWidget);
 
     await tester.tap(find.text('Sign in another way'));
@@ -255,6 +257,29 @@ void main() {
     await tester.pump();
     expect(find.byType(SignInScreen), findsOneWidget);
     expect(find.text('Office'), findsNothing);
+  });
+
+  testWidgets('a retry gets its own time before it counts as slow', (tester) async {
+    final session = _FailingSession()
+      ..knownMachines = [
+        {'realm': 'one', 'name': 'Office'},
+      ];
+    await _pumpBootstrap(tester, session);
+    await tester.pump(const Duration(milliseconds: 2000));
+    session.finish(failed: true);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 2));
+    await tester.tap(find.text('Try again'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 4));
+    expect(session.attempts, 2);
+    expect(find.byType(RestoringMachinesScreen), findsNothing);
+    expect(find.text('Try again'), findsNothing);
+
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Try again'), findsOneWidget);
+    session.finish(failed: false);
+    await tester.pump();
   });
 
   testWidgets('a list that failed to load is not shown as having no machines', (tester) async {
@@ -286,7 +311,6 @@ void main() {
     session.finish(failed: true);
     await tester.pump();
     await tester.pump();
-    expect(find.byType(RestoringMachinesScreen), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     await tester.ensureVisible(find.text('Sign in another way'));
@@ -349,17 +373,80 @@ void main() {
       ),
     );
     session.finish(failed: true);
+    await ConnectivityService().refresh();
     await tester.pump();
     await tester.pump();
     expect(session.attempts, 1);
+    expect(find.text('Try again'), findsNothing);
 
     results = ['wifi'];
     await ConnectivityService().refresh();
     await tester.pump();
     await tester.pump();
     expect(session.attempts, 2);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
     session.finish(failed: false);
     await tester.pump();
+  });
+
+  testWidgets('opening offline shows only the offline dialog until the network is back', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    var results = ['none'];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('dev.fluttercommunity.plus/connectivity'),
+      (_) async => results,
+    );
+    addTearDown(() async {
+      results = ['wifi'];
+      await ConnectivityService().refresh();
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('dev.fluttercommunity.plus/connectivity'),
+        null,
+      );
+    });
+    await ConnectivityService().refresh();
+
+    final navKey = GlobalKey<NavigatorState>();
+    final session = _FailingSession()
+      ..knownMachines = [
+        {'realm': 'offline.one', 'name': 'Office'},
+      ];
+    addTearDown(session.dispose);
+    await tester.pumpWidget(
+      ChangeNotifierProvider<SessionProvider>.value(
+        value: session,
+        child: MaterialApp(
+          navigatorKey: navKey,
+          theme: DeskconnTheme.light(),
+          builder: (context, child) => AppLifetime(navigatorKey: navKey, child: child ?? const SizedBox.shrink()),
+          home: const AppBootstrap(),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1100));
+    expect(find.byTooltip('Offline'), findsOneWidget);
+    expect(find.byTooltip('Connecting…'), findsNothing);
+    await tester.pump(const Duration(seconds: 6));
+    session.finish(failed: true);
+    await tester.pumpAndSettle();
+    expect(find.byType(OfflineDialog), findsOneWidget);
+    expect(find.byType(RestoringMachinesScreen), findsOneWidget);
+    expect(find.byTooltip('Offline'), findsOneWidget);
+    expect(find.text('Try again'), findsNothing);
+
+    results = ['wifi'];
+    await ConnectivityService().refresh();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(OfflineDialog), findsNothing);
+    expect(session.attempts, 2);
+    expect(find.text('Try again'), findsNothing);
+
+    session.finish(failed: true);
+    await tester.pumpAndSettle();
+    expect(find.text('Try again'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('losing connectivity still shows the offline dialog after replacing the launch route', (tester) async {
