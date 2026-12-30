@@ -301,6 +301,27 @@ void main() {
     terminal.dispose();
   });
 
+  testWidgets('a program that redraws its rows leaves no underline behind', (tester) async {
+    final terminal = Terminal()..resize(40, 10);
+    final controller = xterm.TerminalController();
+    final links = TerminalLinkHighlighter(terminal: terminal, controller: controller, firstVisibleRow: () => 0);
+    terminal.write('\x1b[?1049h\x1b[3;1Hsee https://a.example/x\x1b[8;1Hhttps://b.example');
+    await tester.pump(TerminalLinkHighlighter.settleDelay);
+    expect(links.ranges, hasLength(2));
+
+    // It scrolls the first link up a row, and leaves the second one alone.
+    terminal.write('\x1b[2;1Hsee https://a.example/x\x1b[3;1H\x1b[Kplain text');
+    await tester.pump();
+    expect(links.ranges, [BufferRangeLine(const CellOffset(0, 7), const CellOffset(17, 7))]);
+
+    await tester.pump(TerminalLinkHighlighter.settleDelay);
+    expect(links.ranges, hasLength(2));
+    expect(links.ranges.last!.begin, const CellOffset(4, 1));
+    links.dispose();
+    controller.dispose();
+    terminal.dispose();
+  });
+
   testWidgets('busy output defers link scans up to the deadline', (tester) async {
     final terminal = Terminal();
     final controller = xterm.TerminalController();
