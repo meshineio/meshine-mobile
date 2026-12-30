@@ -11,7 +11,6 @@ import 'package:deskconn_mobile_app/core/responsive.dart';
 import 'package:deskconn_mobile_app/core/wallpaper/wallpaper_cache.dart';
 import 'package:deskconn_mobile_app/core/wallpaper/wallpaper_gradients.dart';
 import 'package:deskconn_mobile_app/core/wamp/desktop_connection_manager.dart';
-import 'package:deskconn_mobile_app/core/wamp/last_used_realm_store.dart';
 import 'package:deskconn_mobile_app/providers/session_provider.dart';
 import 'package:deskconn_mobile_app/screens/desktop_details_screen.dart';
 import 'package:deskconn_mobile_app/theme/colors.dart';
@@ -217,7 +216,6 @@ class _MachineGridState extends State<MachineGrid> {
         webRtcEnabled: webRtcEnabled,
       );
       await DesktopConnectionManager().ensureAgentOnline(connection);
-      await LastUsedRealmStore.set(realm);
       return true;
     } catch (_) {
       return false;

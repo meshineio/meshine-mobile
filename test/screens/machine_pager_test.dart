@@ -1,4 +1,5 @@
 import 'package:deskconn_mobile_app/core/background/open_target.dart';
+import 'package:deskconn_mobile_app/core/wamp/last_used_realm_store.dart';
 import 'package:deskconn_mobile_app/core/window_manager/desktop_window.dart';
 import 'package:deskconn_mobile_app/providers/session_provider.dart';
 import 'package:deskconn_mobile_app/providers/theme_provider.dart';
@@ -56,6 +57,11 @@ Finder _visible(String name) => find.text('page $name').hitTestable();
 Finder _chip(String name) => find.textContaining(RegExp('^$name '), findRichText: true);
 
 void main() {
+  testWidgets('remembers the initial desktop without a new connection or swipe', (tester) async {
+    await _Harness().pump(tester, realm: 'r2');
+    expect(await LastUsedRealmStore.get(), 'r2');
+  });
+
   group('a tapped notification', () {
     tearDown(() => OpenTargets.instance.pending.value = null);
 
@@ -65,6 +71,7 @@ void main() {
       await harness.pump(tester);
 
       expect(_visible('Three'), findsOneWidget);
+      expect(await LastUsedRealmStore.get(), 'r3');
       expect(harness.handles['r3']!.openApp.value, DesktopAppKind.terminal);
       expect(OpenTargets.instance.pending.value, isNull, reason: 'the pager took it');
     });
