@@ -17,6 +17,7 @@ import 'package:ghostty_dart_xterm/ui.dart' as xterm show SelectionMode, Termina
 
 import 'package:deskconn_mobile_app/core/port_forward/localhost_link.dart';
 import 'package:deskconn_mobile_app/core/port_forward/port_forward_controller.dart';
+import 'smooth_terminal_scroll.dart';
 import 'speech_input.dart';
 import 'terminal_controller.dart';
 import 'terminal_launcher.dart';
@@ -912,10 +913,7 @@ class _TerminalPaneState extends State<TerminalPane> with WidgetsBindingObserver
         Positioned.fill(
           child: NotificationListener<ScrollNotification>(
             onNotification: (_) {
-              _links.schedule();
-              if (_xtermController.selection != null) {
-                WidgetsBinding.instance.addPostFrameCallback((_) => _syncSelection());
-              }
+              _onScroll();
               return false;
             },
             child: PinchListener(
@@ -933,17 +931,26 @@ class _TerminalPaneState extends State<TerminalPane> with WidgetsBindingObserver
                   _pointerDownPosition = null;
                   _longPressTimer?.cancel();
                 },
-                child: TerminalView(
-                  widget.controller.terminal,
-                  key: _viewKey,
-                  controller: _xtermController,
-                  focusNode: _focusNode,
+                child: SmoothTerminalScroll(
+                  terminal: widget.controller.terminal,
+                  viewKey: _viewKey,
                   scrollController: _scrollController,
-                  theme: kTerminalTheme,
-                  autofocus: _autofocus,
-                  deleteDetection: defaultTargetPlatform == TargetPlatform.iOS,
-                  keyboardType: TextInputType.text,
-                  textStyle: TerminalStyle(fontSize: _fontSize, fontFamily: _fontFamily),
+                  fontSize: _fontSize,
+                  onScroll: _onScroll,
+                  builder: (padding, autoResize) => TerminalView(
+                    widget.controller.terminal,
+                    key: _viewKey,
+                    controller: _xtermController,
+                    focusNode: _focusNode,
+                    scrollController: _scrollController,
+                    theme: kTerminalTheme,
+                    autofocus: _autofocus,
+                    deleteDetection: defaultTargetPlatform == TargetPlatform.iOS,
+                    keyboardType: TextInputType.text,
+                    textStyle: TerminalStyle(fontSize: _fontSize, fontFamily: _fontFamily),
+                    padding: padding,
+                    autoResize: autoResize,
+                  ),
                 ),
               ),
             ),
@@ -988,6 +995,13 @@ class _TerminalPaneState extends State<TerminalPane> with WidgetsBindingObserver
         ),
       ),
     ];
+  }
+
+  void _onScroll() {
+    _links.schedule();
+    if (_xtermController.selection != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _syncSelection());
+    }
   }
 
   int? _firstVisibleRow() {
