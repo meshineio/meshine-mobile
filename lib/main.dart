@@ -208,6 +208,11 @@ class _AppLifetimeState extends State<AppLifetime> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     _wasOffline = !ConnectivityService().hasConnection;
+    if (_wasOffline) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _wasOffline) _showOfflineDialog();
+      });
+    }
     ConnectivityService().addListener(_handleConnectivityChange);
     WidgetsBinding.instance.addObserver(this);
   }
@@ -272,9 +277,10 @@ class _AppBootstrapState extends State<AppBootstrap> {
   Completer<bool>? _recovery;
   bool _updateCheckStarted = false;
   static const _previewAfter = Duration(seconds: 1);
-  final _statusKey = GlobalKey();
   Timer? _previewTimer;
   bool _previewReady = false;
+  bool _previewEnded = !ConnectivityService().hasConnection;
+  bool _previewSlow = false;
   late final StreamSubscription<void> _networkSubscription;
 
   @override
@@ -285,8 +291,13 @@ class _AppBootstrapState extends State<AppBootstrap> {
     });
     final lastRealm = LastUsedRealmStore.get().catchError((Object _) => null);
     _previewTimer = Timer(_previewAfter, () async {
-      if (await lastRealm == null && mounted) setState(() => _previewReady = true);
+      if (await lastRealm != null || !mounted) return;
+      setState(() => _previewReady = true);
+      _previewTimer = Timer(LaunchStatus.slowAfter - _previewAfter, () {
+        if (!_previewEnded) setState(() => _endPreview(slow: true));
+      });
     });
+    ConnectivityService().addListener(_handleConnectivityChange);
     ShareService.instance.pendingFiles.addListener(_handlePendingSharedFiles);
 
     final completer = Completer<void>();
@@ -311,12 +322,26 @@ class _AppBootstrapState extends State<AppBootstrap> {
     });
   }
 
+  void _endPreview({bool slow = false}) {
+    _previewEnded = true;
+    _previewSlow = slow;
+  }
+
+  void _handleConnectivityChange() {
+    setState(() {
+      if (!ConnectivityService().hasConnection) _endPreview();
+    });
+  }
+
   Future<void> _restoreSession(SessionProvider session) async {
     while (true) {
       await session.initialize();
       if (!session.restoreFailed || !mounted) return;
       final recovery = Completer<bool>();
-      setState(() => _recovery = recovery);
+      setState(() {
+        _recovery = recovery;
+        _endPreview();
+      });
       _startUpdateCheck();
       final retry = await recovery.future;
       if (!mounted) return;
@@ -384,6 +409,7 @@ class _AppBootstrapState extends State<AppBootstrap> {
   void dispose() {
     _previewTimer?.cancel();
     unawaited(_networkSubscription.cancel());
+    ConnectivityService().removeListener(_handleConnectivityChange);
     ShareService.instance.pendingFiles.removeListener(_handlePendingSharedFiles);
     OpenTargets.instance.pending.removeListener(_handleOpenTarget);
     super.dispose();
@@ -482,17 +508,21 @@ class _AppBootstrapState extends State<AppBootstrap> {
         if (snapshot.connectionState != ConnectionState.done) {
           final failed = _recovery != null;
           final machines = context.watch<SessionProvider>().knownMachines;
-          final preview = machines.isNotEmpty && (_previewReady || failed);
-          final status = LaunchStatus(
-            key: _statusKey,
-            failed: failed,
-            protocol: CloudConnectionManager().protocol,
-            onRetry: _retryRestore,
-            onUseAutomatic: _useAutomaticProtocol,
-            onSignIn: _skipRestore,
-            showConnecting: preview,
-          );
-          if (preview) return RestoringMachinesScreen(machines: machines, failed: failed, status: status);
+          final online = ConnectivityService().hasConnection;
+          final preview = online ? _previewReady && !_previewEnded : _previewReady || failed;
+          if (machines.isNotEmpty && preview) {
+            return RestoringMachinesScreen(machines: machines, connecting: online);
+          }
+          final status = online
+              ? LaunchStatus(
+                  failed: failed,
+                  slow: _previewSlow,
+                  protocol: CloudConnectionManager().protocol,
+                  onRetry: _retryRestore,
+                  onUseAutomatic: _useAutomaticProtocol,
+                  onSignIn: _skipRestore,
+                )
+              : const SizedBox(height: 24);
           return Scaffold(
             body: Center(
               child: SingleChildScrollView(child: _SplashContent(status: status)),

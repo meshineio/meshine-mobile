@@ -43,6 +43,7 @@ class ConnectivityService extends ChangeNotifier {
       final results = await Connectivity().checkConnectivity();
       _lastResults = results.toSet();
       hasConnection = _hasAny(results);
+      if (!hasConnection) notifyListeners();
     } catch (_) {}
     Connectivity().onConnectivityChanged.listen((results) {
       if (_hasAny(results)) _connectivityProbeController.add(null);
