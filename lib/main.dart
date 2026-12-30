@@ -274,6 +274,7 @@ class _AppBootstrapState extends State<AppBootstrap> {
   Map<String, String>? _desktopNames;
   bool _handlingSharedFiles = false;
   Map<String, dynamic>? _autoOpenDesktop;
+  String? _aheadRealm;
   Completer<bool>? _recovery;
   bool _updateCheckStarted = false;
   static const _previewAfter = Duration(seconds: 1);
@@ -309,9 +310,15 @@ class _AppBootstrapState extends State<AppBootstrap> {
         if (!completer.isCompleted) completer.complete();
         return;
       }
+      final session = context.read<SessionProvider>();
+      Future<void> connectKnown() async => _connectKnownMachine(session, await lastRealm);
       try {
-        final session = context.read<SessionProvider>();
-        await _restoreSession(session);
+        session.addListener(connectKnown);
+        try {
+          await _restoreSession(session);
+        } finally {
+          session.removeListener(connectKnown);
+        }
         _resolveAutoOpenDesktop(session, await lastRealm);
         if (!completer.isCompleted) completer.complete();
       } catch (e) {
@@ -378,20 +385,46 @@ class _AppBootstrapState extends State<AppBootstrap> {
   // The list stays reachable afterwards via the status pill's "switch
   // machine" action, which forgets this value.
   void _resolveAutoOpenDesktop(SessionProvider session, String? lastRealm) {
-    if (!mounted || !session.loggedIn) return;
+    if (!mounted || !session.loggedIn) {
+      _dropAhead();
+      return;
+    }
 
     Map<String, dynamic>? find(String? realm) =>
         realm == null ? null : session.desktops.where((d) => d['realm']?.toString() == realm).firstOrNull;
 
     _autoOpenDesktop = find(lastRealm);
     final opening = find(OpenTargets.instance.pending.value?.realm) ?? _autoOpenDesktop;
-    if (opening != null) unawaited(_connectAhead(opening['realm'].toString()));
+    final realm = opening?['realm']?.toString();
+    if (realm != _aheadRealm) _dropAhead();
+    if (realm != null) unawaited(_connectAhead(realm));
   }
 
-  Future<void> _connectAhead(String realm) async {
-    bool canConnect() => mounted && AppForeground.instance.isForeground.value && ConnectivityService().hasConnection;
+  /// Connects to the machine the app is about to open while the account still signs in, as the key
+  /// saved on this phone is all it takes.
+  void _connectKnownMachine(SessionProvider session, String? lastRealm) {
+    if (!mounted || _aheadRealm != null || session.loggedIn || session.restoreFailed) return;
+    final realm = OpenTargets.instance.pending.value?.realm ?? lastRealm;
+    if (realm == null || !session.knownMachines.any((d) => d['realm'] == realm)) return;
+    unawaited(_connectAhead(realm, signedIn: false));
+  }
+
+  void _dropAhead() {
+    final realm = _aheadRealm;
+    _aheadRealm = null;
+    if (realm != null) unawaited(DesktopConnectionManager().release(realm));
+  }
+
+  Future<void> _connectAhead(String realm, {bool signedIn = true}) async {
+    _aheadRealm = realm;
+    bool canConnect() =>
+        mounted &&
+        _aheadRealm == realm &&
+        AppForeground.instance.isForeground.value &&
+        ConnectivityService().hasConnection;
     if (!canConnect()) return;
     try {
+      if (!signedIn && await SessionProvider.keyRenewalDue()) return;
       final (authId, privateKey) = await (DeviceIdentity.desktopAuthId(), DeviceIdentity.desktopPrivateKey()).wait;
       if (authId == null || privateKey == null || !canConnect()) return;
       await DesktopConnectionManager().acquire(

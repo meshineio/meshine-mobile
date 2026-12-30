@@ -63,6 +63,11 @@ class DeviceIdentity {
     await _secure.write(key: _pendingPrivateKey, value: privateKey);
   }
 
+  static Future<bool> hasPending() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.containsKey(_pendingPublicKey);
+  }
+
   static Future<({String privateKey, String publicKey})?> pending() async {
     final prefs = await SharedPreferences.getInstance();
     final publicKey = prefs.getString(_pendingPublicKey);
