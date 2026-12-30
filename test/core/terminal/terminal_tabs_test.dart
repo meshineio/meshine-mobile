@@ -7,7 +7,7 @@ import 'package:deskconn_mobile_app/core/terminal/terminal_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:xterm/xterm.dart' show TerminalView, TerminalViewState;
+import 'package:ghostty_dart_xterm/xterm.dart' show TerminalView, TerminalViewState;
 
 class _FakeTerminalController extends TerminalController {
   _FakeTerminalController(DesktopSessionLaunchConfig config) : super(config: config);

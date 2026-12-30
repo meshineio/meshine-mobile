@@ -1,13 +1,8 @@
 import 'package:deskconn_mobile_app/theme/terminal_colors.dart';
-import 'package:xterm/ui.dart';
+import 'package:ghostty_dart_xterm/ui.dart';
 
 const kTerminalAccent = DeskconnTerminal.accent;
 const kTerminalSelection = DeskconnTerminal.selection;
-
-int _channel(double value) => (value * 255).round();
-final int kTerminalAccentR = _channel(kTerminalAccent.r);
-final int kTerminalAccentG = _channel(kTerminalAccent.g);
-final int kTerminalAccentB = _channel(kTerminalAccent.b);
 
 final kTerminalTheme = _buildTerminalTheme();
 

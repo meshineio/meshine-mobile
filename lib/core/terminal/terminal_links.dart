@@ -1,5 +1,4 @@
-import 'package:flutter/widgets.dart';
-import 'package:xterm/core.dart';
+import 'package:ghostty_dart_xterm/core.dart';
 
 class TerminalLinks {
   TerminalLinks._();
@@ -54,11 +53,11 @@ class TerminalLinks {
     return builder.toString();
   }
 
-  static List<CellOffset> linkCells(Terminal terminal, int firstRow, int lastRow) {
-    final cells = <CellOffset>[];
+  static List<BufferRangeLine> linkRanges(Terminal terminal, int firstRow, int lastRow) {
+    final ranges = <BufferRangeLine>[];
     final buffer = terminal.buffer;
     final lines = buffer.lines;
-    if (lines.length == 0) return cells;
+    if (lines.length == 0) return ranges;
 
     final width = buffer.viewWidth;
     var row = firstRow.clamp(0, lines.length - 1);
@@ -68,14 +67,17 @@ class TerminalLinks {
 
     while (row < lines.length && row <= lastRow) {
       final builder = StringBuffer();
-      final coords = <CellOffset>[];
+      final offsets = <CellOffset>[];
       var last = row;
       while (true) {
         final line = lines[last];
         for (var col = 0; col < width; col++) {
           final codePoint = line.getCodePoint(col);
+          final before = builder.length;
           builder.writeCharCode(codePoint == 0 ? 0x20 : codePoint);
-          coords.add(CellOffset(col, last));
+          for (var i = before; i < builder.length; i++) {
+            offsets.add(CellOffset(col, last));
+          }
         }
         last++;
         if (last >= lines.length || !lines[last].isWrapped) break;
@@ -87,29 +89,33 @@ class TerminalLinks {
         while (stop > match.start && _trailing.contains(text[stop - 1])) {
           stop--;
         }
-        for (var i = match.start; i < stop; i++) {
-          cells.add(coords[i]);
-        }
+        if (stop == match.start) continue;
+        final end = offsets[stop - 1];
+        ranges.add(BufferRangeLine(offsets[match.start], CellOffset(end.x + 1, end.y)));
       }
       row = last;
     }
-    return cells;
+    return ranges;
   }
 
-  static Rect underlineRect({
-    required double originX,
-    required double rowTop,
-    required double cellWidth,
-    required double cellHeight,
-    required int firstColumn,
-    required int lastColumn,
-    double thickness = 1.6,
-  }) {
-    return Rect.fromLTWH(
-      originX + firstColumn * cellWidth,
-      rowTop + cellHeight - thickness,
-      (lastColumn - firstColumn + 1) * cellWidth,
-      thickness,
-    );
+  static String textIn(Buffer buffer, BufferRange range) {
+    final selected = range.normalized;
+    final lines = buffer.lines;
+    final builder = StringBuffer();
+    for (final segment in selected.toSegments()) {
+      if (segment.line < 0 || segment.line >= lines.length) continue;
+      final line = lines[segment.line];
+      if (segment.line != selected.begin.y && !line.isWrapped) builder.write('\n');
+      final end = segment.end ?? line.length;
+      var first = segment.start ?? 0;
+      if (first > 0 && first < line.length && line.getWidth(first - 1) == 2) first--;
+      for (var x = first; x < end && x < line.length; x++) {
+        final codePoint = line.getCodePoint(x);
+        if (codePoint == 0) continue;
+        builder.writeCharCode(codePoint);
+        builder.write(line.getCombiningCharacters(x) ?? '');
+      }
+    }
+    return builder.toString();
   }
 }

@@ -1,8 +1,7 @@
 import 'dart:async';
-import 'dart:math' as math;
+import 'dart:math' show max;
 
 import 'package:deskconn_mobile_app/widgets/pinch_listener.dart';
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -12,9 +11,9 @@ import 'package:deskconn_mobile_app/theme/terminal_colors.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
-import 'package:xterm/core.dart';
-import 'package:xterm/ui.dart' hide TerminalController;
-import 'package:xterm/ui.dart' as xterm show SelectionMode, TerminalController;
+import 'package:ghostty_dart_xterm/core.dart';
+import 'package:ghostty_dart_xterm/ui.dart' hide TerminalController;
+import 'package:ghostty_dart_xterm/ui.dart' as xterm show SelectionMode, TerminalController;
 
 import 'package:deskconn_mobile_app/core/port_forward/localhost_link.dart';
 import 'package:deskconn_mobile_app/core/port_forward/port_forward_controller.dart';
@@ -28,7 +27,6 @@ import 'terminal_link_highlighter.dart';
 import 'terminal_links.dart';
 import 'terminal_menu_button.dart';
 import 'terminal_registry.dart';
-import 'terminal_selection_math.dart';
 import 'terminal_theme.dart';
 import 'toolbar.dart';
 
@@ -616,10 +614,12 @@ class _TerminalPaneState extends State<TerminalPane> with WidgetsBindingObserver
 
   final xterm.TerminalController _xtermController = xterm.TerminalController();
   final FocusNode _focusNode = FocusNode();
+  final ScrollController _scrollController = ScrollController();
   late final bool _autofocus = widget.active;
   final GlobalKey _stackKey = GlobalKey();
   final GlobalKey<TerminalViewState> _viewKey = GlobalKey<TerminalViewState>();
-  late final TerminalLinkRepaint _linkRepaint;
+  late final TerminalLinkHighlighter _links;
+  final Set<int> _touches = {};
   final GlobalKey _linkAreaKey = GlobalKey();
 
   /// The size of the last pinch, kept so that a reopened terminal is laid out at it at once: laid
@@ -633,13 +633,12 @@ class _TerminalPaneState extends State<TerminalPane> with WidgetsBindingObserver
   late final VoidCallback _onStarted;
   late final void Function(Object error) _onError;
   _SelectionGeometry? _selectionGeometry;
-  bool _draggingHandle = false;
-  Offset _handleGrabOffset = Offset.zero;
-  CellOffset? _dragAnchorCell;
   Offset? _pointerDownPosition;
   DateTime? _pointerDownTime;
   bool _keyboardWasOpenOnDown = false;
   String? _pendingLink;
+  bool _dismissesSelection = false;
+  static const _handleSize = 22.0;
   Offset? _pasteMenuAnchor;
   Timer? _longPressTimer;
   bool _shown = true;
@@ -649,7 +648,12 @@ class _TerminalPaneState extends State<TerminalPane> with WidgetsBindingObserver
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     unawaited(_loadFontSize());
-    _linkRepaint = TerminalLinkRepaint(widget.controller.terminal);
+    widget.controller.attachView();
+    _links = TerminalLinkHighlighter(
+      terminal: widget.controller.terminal,
+      controller: _xtermController,
+      firstVisibleRow: _firstVisibleRow,
+    );
     _xtermController.addListener(_syncSelection);
 
     _isLoading = !widget.controller.isReady;
@@ -676,6 +680,21 @@ class _TerminalPaneState extends State<TerminalPane> with WidgetsBindingObserver
   }
 
   @override
+  void deactivate() {
+    _xtermController
+      ..removeListener(_syncSelection)
+      ..clearSelection();
+    super.deactivate();
+  }
+
+  @override
+  void activate() {
+    super.activate();
+    _xtermController.addListener(_syncSelection);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _syncSelection());
+  }
+
+  @override
   void dispose() {
     _log('dispose — detaching callbacks');
     WidgetsBinding.instance.removeObserver(this);
@@ -690,11 +709,12 @@ class _TerminalPaneState extends State<TerminalPane> with WidgetsBindingObserver
     // shows it as it is, and the open terminal keeps the app connected meanwhile (see
     // TerminalGroup). Only closing the tab ends it.
     _speech?.dispose();
-    _linkRepaint.dispose();
-    _xtermController.removeListener(_syncSelection);
+    _links.dispose();
     _xtermController.dispose();
+    controller.detachView();
     _longPressTimer?.cancel();
     _focusNode.dispose();
+    _scrollController.dispose();
     super.dispose();
   }
 
@@ -879,7 +899,7 @@ class _TerminalPaneState extends State<TerminalPane> with WidgetsBindingObserver
         Positioned.fill(
           child: NotificationListener<ScrollNotification>(
             onNotification: (_) {
-              _linkRepaint.refresh();
+              _links.schedule();
               if (_xtermController.selection != null) {
                 WidgetsBinding.instance.addPostFrameCallback((_) => _syncSelection());
               }
@@ -891,10 +911,12 @@ class _TerminalPaneState extends State<TerminalPane> with WidgetsBindingObserver
               onUpdate: _pinchTo,
               onEnd: _saveFontSize,
               child: Listener(
+                behavior: HitTestBehavior.translucent,
                 onPointerDown: _handlePointerDown,
                 onPointerMove: _handlePointerMove,
                 onPointerUp: _handlePointerUp,
-                onPointerCancel: (_) {
+                onPointerCancel: (event) {
+                  _endTouch(event.pointer);
                   _pointerDownPosition = null;
                   _longPressTimer?.cancel();
                 },
@@ -903,6 +925,7 @@ class _TerminalPaneState extends State<TerminalPane> with WidgetsBindingObserver
                   key: _viewKey,
                   controller: _xtermController,
                   focusNode: _focusNode,
+                  scrollController: _scrollController,
                   theme: kTerminalTheme,
                   autofocus: _autofocus,
                   deleteDetection: defaultTargetPlatform == TargetPlatform.iOS,
@@ -913,29 +936,8 @@ class _TerminalPaneState extends State<TerminalPane> with WidgetsBindingObserver
             ),
           ),
         ),
-        Positioned.fill(
-          child: CustomPaint(
-            painter: TerminalLinkPainter(
-              terminal: widget.controller.terminal,
-              theme: kTerminalTheme,
-              textStyle: TerminalStyle(fontSize: _fontSize, fontFamily: _fontFamily),
-              textScaler: MediaQuery.textScalerOf(context),
-              resolveOrigin: _linkOrigin,
-              repaint: _linkRepaint,
-            ),
-          ),
-        ),
       ],
     );
-  }
-
-  TextSelectionControls get _handleControls {
-    switch (defaultTargetPlatform) {
-      case TargetPlatform.iOS:
-        return cupertinoTextSelectionHandleControls;
-      default:
-        return materialTextSelectionHandleControls;
-    }
   }
 
   List<Widget> _selectionOverlay() {
@@ -951,144 +953,34 @@ class _TerminalPaneState extends State<TerminalPane> with WidgetsBindingObserver
         ),
       ];
     }
-    if (geometry == null) return const [];
+    if (geometry == null || _touches.isNotEmpty) return const [];
 
-    final controls = _handleControls;
     final lineHeight = geometry.lineHeight;
-    final overlays = <Widget>[];
-
-    if (!_draggingHandle) {
-      final multiline = (geometry.end.dy - geometry.start.dy) > lineHeight / 2;
-      final anchorX = multiline ? geometry.viewportWidth / 2 : (geometry.start.dx + geometry.end.dx) / 2;
-      overlays.add(
-        Positioned.fill(
-          child: AdaptiveTextSelectionToolbar.buttonItems(
-            anchors: TextSelectionToolbarAnchors(
-              primaryAnchor: Offset(anchorX, geometry.start.dy),
-              secondaryAnchor: Offset(anchorX, geometry.end.dy),
-            ),
-            buttonItems: [
-              ContextMenuButtonItem(type: ContextMenuButtonType.copy, onPressed: _copySelection),
-              ContextMenuButtonItem(type: ContextMenuButtonType.paste, onPressed: _pasteFromClipboard),
-              ContextMenuButtonItem(type: ContextMenuButtonType.share, onPressed: _shareSelection),
-              ContextMenuButtonItem(type: ContextMenuButtonType.selectAll, onPressed: _selectAll),
-              ContextMenuButtonItem(type: ContextMenuButtonType.searchWeb, onPressed: _searchSelectionWeb),
-            ],
+    final multiline = (geometry.end.dy - geometry.start.dy) > lineHeight / 2;
+    final anchorX = multiline ? geometry.viewportWidth / 2 : (geometry.start.dx + geometry.end.dx) / 2;
+    return [
+      Positioned.fill(
+        child: AdaptiveTextSelectionToolbar.buttonItems(
+          anchors: TextSelectionToolbarAnchors(
+            primaryAnchor: Offset(anchorX, geometry.start.dy),
+            secondaryAnchor: Offset(anchorX, geometry.end.dy),
           ),
-        ),
-      );
-    }
-
-    overlays.add(_selectionHandle(geometry, TextSelectionHandleType.left, true, controls));
-    overlays.add(_selectionHandle(geometry, TextSelectionHandleType.right, false, controls));
-    return overlays;
-  }
-
-  Widget _selectionHandle(
-    _SelectionGeometry geometry,
-    TextSelectionHandleType type,
-    bool isStart,
-    TextSelectionControls controls,
-  ) {
-    const minTouchSize = kMinInteractiveDimension;
-    final size = controls.getHandleSize(geometry.lineHeight);
-    final touchWidth = math.max(minTouchSize, size.width);
-    final touchHeight = math.max(minTouchSize, size.height);
-    final anchor = isStart ? geometry.start : geometry.end;
-    final natural = anchor - controls.getHandleAnchor(type, geometry.lineHeight);
-
-    final handleLeft = natural.dx.clamp(0.0, math.max(0.0, geometry.viewportWidth - size.width)).toDouble();
-    final handleTop = natural.dy.clamp(0.0, math.max(0.0, geometry.viewportHeight - size.height)).toDouble();
-    final left = (handleLeft - (touchWidth - size.width) / 2)
-        .clamp(0.0, math.max(0.0, geometry.viewportWidth - touchWidth))
-        .toDouble();
-    final top = (handleTop - (touchHeight - size.height) / 2)
-        .clamp(0.0, math.max(0.0, geometry.viewportHeight - touchHeight))
-        .toDouble();
-    final drawOffset = Offset(handleLeft - left, handleTop - top);
-
-    return Positioned(
-      left: left,
-      top: top,
-      width: touchWidth,
-      height: touchHeight,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onPanStart: (details) => _startHandleDrag(isStart, details.globalPosition),
-        onPanUpdate: (details) => _updateHandleDrag(isStart, details.globalPosition),
-        onPanEnd: (_) => _endHandleDrag(),
-        onPanCancel: _endHandleDrag,
-        child: Padding(
-          padding: EdgeInsets.only(left: drawOffset.dx, top: drawOffset.dy),
-          child: _themedHandle(type, geometry.lineHeight),
+          buttonItems: [
+            ContextMenuButtonItem(type: ContextMenuButtonType.copy, onPressed: _copySelection),
+            ContextMenuButtonItem(type: ContextMenuButtonType.paste, onPressed: _pasteFromClipboard),
+            ContextMenuButtonItem(type: ContextMenuButtonType.share, onPressed: _shareSelection),
+            ContextMenuButtonItem(type: ContextMenuButtonType.selectAll, onPressed: _selectAll),
+            ContextMenuButtonItem(type: ContextMenuButtonType.searchWeb, onPressed: _searchSelectionWeb),
+          ],
         ),
       ),
-    );
+    ];
   }
 
-  Widget _themedHandle(TextSelectionHandleType type, double lineHeight) {
-    return TextSelectionTheme(
-      data: TextSelectionTheme.of(
-        context,
-      ).copyWith(selectionHandleColor: kTerminalAccent, selectionColor: kTerminalSelection),
-      child: CupertinoTheme(
-        data: CupertinoTheme.of(context).copyWith(selectionHandleColor: kTerminalAccent),
-        child: Builder(builder: (handleContext) => _handleControls.buildHandle(handleContext, type, lineHeight)),
-      ),
-    );
-  }
-
-  Offset? _linkOrigin() {
+  int? _firstVisibleRow() {
     final render = _viewKey.currentState?.renderTerminal;
-    final stack = _linkAreaKey.currentContext?.findRenderObject() as RenderBox?;
-    if (render == null || stack == null || !render.hasSize || !stack.hasSize) return null;
-    return stack.globalToLocal(render.localToGlobal(render.getOffset(const CellOffset(0, 0))));
-  }
-
-  void _startHandleDrag(bool isStart, Offset globalPosition) {
-    final geometry = _selectionGeometry;
-    final stack = _linkAreaKey.currentContext?.findRenderObject() as RenderBox?;
-    final selection = _xtermController.selection;
-    if (geometry == null || stack == null || selection == null) return;
-    final range = selection.normalized;
-    setState(() {
-      _draggingHandle = true;
-      _dragAnchorCell = isStart ? range.end : range.begin;
-      _handleGrabOffset = globalPosition - stack.localToGlobal(isStart ? geometry.start : geometry.end);
-    });
-  }
-
-  void _updateHandleDrag(bool isStart, Offset globalPosition) {
-    final render = _viewKey.currentState?.renderTerminal;
-    final selection = _xtermController.selection;
-    if (render == null || !render.hasSize || selection == null) return;
-
-    final point = TerminalSelectionMath.handleDragPoint(
-      isStart: isStart,
-      position: render.globalToLocal(globalPosition - _handleGrabOffset),
-      cellSize: render.cellSize,
-    );
-    final cell = render.getCellOffset(point);
-    final moving = isStart ? cell : CellOffset(cell.x + 1, cell.y);
-
-    final anchor = _dragAnchorCell ?? (isStart ? selection.normalized.end : selection.normalized.begin);
-    final next = TerminalSelectionMath.rangeForEdge(moving: moving, anchor: anchor);
-    if (next.begin.isEqual(next.end)) return;
-
-    final buffer = widget.controller.terminal.buffer;
-    _xtermController.setSelection(
-      buffer.createAnchorFromOffset(next.begin),
-      buffer.createAnchorFromOffset(next.end),
-      mode: xterm.SelectionMode.line,
-    );
-  }
-
-  void _endHandleDrag() {
-    if (!_draggingHandle) return;
-    setState(() {
-      _draggingHandle = false;
-      _dragAnchorCell = null;
-    });
+    if (render == null || render.cellSize.isEmpty) return null;
+    return render.getCellOffset(Offset.zero).y;
   }
 
   void _syncSelection() {
@@ -1100,7 +992,7 @@ class _TerminalPaneState extends State<TerminalPane> with WidgetsBindingObserver
       if (_selectionGeometry != null) setState(() => _selectionGeometry = null);
       return;
     }
-    if (!render.hasSize || !stack.hasSize) return;
+    if (render.cellSize.isEmpty || !stack.hasSize) return;
 
     final cell = render.cellSize;
     final begin = selection.normalized.begin;
@@ -1124,7 +1016,7 @@ class _TerminalPaneState extends State<TerminalPane> with WidgetsBindingObserver
   String? _takeSelectionText() {
     final selection = _xtermController.selection;
     if (selection == null) return null;
-    final text = widget.controller.terminal.buffer.getText(selection);
+    final text = TerminalLinks.textIn(widget.controller.terminal.buffer, selection);
     _xtermController.clearSelection();
     return text.trim().isEmpty ? null : text;
   }
@@ -1213,7 +1105,13 @@ class _TerminalPaneState extends State<TerminalPane> with WidgetsBindingObserver
     WidgetsBinding.instance.addPostFrameCallback((_) => _syncSelection());
   }
 
+  void _endTouch(int pointer) {
+    if (_touches.remove(pointer) && _touches.isEmpty && _selectionGeometry != null) setState(() {});
+  }
+
   void _handlePointerDown(PointerDownEvent event) {
+    _touches.add(event.pointer);
+    if (_touches.length == 1 && _selectionGeometry != null) setState(() {});
     _dismissPasteMenu();
     final secondPointer = _longPressTimer?.isActive ?? false;
     _longPressTimer?.cancel();
@@ -1227,7 +1125,33 @@ class _TerminalPaneState extends State<TerminalPane> with WidgetsBindingObserver
     _pointerDownPosition = event.position;
     _pointerDownTime = DateTime.now();
     _keyboardWasOpenOnDown = _viewKey.currentState?.hasInputConnection ?? false;
-    _pendingLink = _linkAt(event.position);
+    final selected = _selectionGeometry;
+    _pendingLink = selected == null ? _linkAt(event.position) : null;
+    _dismissesSelection =
+        selected != null &&
+        _touches.length == 1 &&
+        event.kind != PointerDeviceKind.mouse &&
+        widget.controller.terminal.mouseMode != MouseMode.none &&
+        !_onHandle(event.position, selected);
+  }
+
+  bool _onHandle(Offset position, _SelectionGeometry selected) {
+    final stack = _linkAreaKey.currentContext?.findRenderObject() as RenderBox?;
+    if (stack == null) return false;
+    final local = stack.globalToLocal(position);
+    const half = _handleSize / 2;
+    bool shown(double rowTop) => rowTop > -selected.lineHeight / 2 && rowTop < selected.viewportHeight;
+    final centers = [
+      if (shown(selected.start.dy)) selected.start + Offset(-half, selected.lineHeight + half),
+      if (shown(selected.end.dy - selected.lineHeight)) selected.end + const Offset(half, half),
+    ];
+    return centers.any((center) {
+      final drawn = Offset(
+        center.dx.clamp(half, max(half, selected.viewportWidth - half)),
+        center.dy.clamp(half, max(half, selected.viewportHeight - half)),
+      );
+      return Rect.fromCircle(center: drawn, radius: kMinInteractiveDimension / 2).contains(local);
+    });
   }
 
   void _handlePointerMove(PointerMoveEvent event) {
@@ -1236,6 +1160,7 @@ class _TerminalPaneState extends State<TerminalPane> with WidgetsBindingObserver
   }
 
   void _handlePointerUp(PointerUpEvent event) {
+    _endTouch(event.pointer);
     _longPressTimer?.cancel();
     final downPosition = _pointerDownPosition;
     final downTime = _pointerDownTime;
@@ -1243,16 +1168,22 @@ class _TerminalPaneState extends State<TerminalPane> with WidgetsBindingObserver
     _pendingLink = null;
     _pointerDownPosition = null;
     _pointerDownTime = null;
-    if (link == null || downPosition == null || downTime == null) return;
+    if (downPosition == null || downTime == null) return;
     if ((event.position - downPosition).distance > kTouchSlop) return;
     if (DateTime.now().difference(downTime) > _tapTimeout) return;
-    if (!_keyboardWasOpenOnDown) _viewKey.currentState?.closeKeyboard();
+    if (_dismissesSelection) _xtermController.clearSelection();
+    if (link == null) return;
+    if (!_keyboardWasOpenOnDown) {
+      WidgetsBinding.instance
+        ..addPostFrameCallback((_) => _viewKey.currentState?.closeKeyboard())
+        ..ensureVisualUpdate();
+    }
     _openLink(link);
   }
 
   String? _linkAt(Offset globalPosition) {
     final render = _viewKey.currentState?.renderTerminal;
-    if (render == null || !render.hasSize) return null;
+    if (render == null || render.cellSize.isEmpty) return null;
     return TerminalLinks.urlAt(widget.controller.terminal, render.getCellOffset(render.globalToLocal(globalPosition)));
   }
 

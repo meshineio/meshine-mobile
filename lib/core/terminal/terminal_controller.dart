@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:xterm/core.dart';
+import 'package:ghostty_dart_xterm/core.dart';
 import 'package:deskconn_mobile_app/core/constants.dart';
 import 'package:deskconn_mobile_app/core/wamp/core_client.dart' show ApplicationError, Session;
 import 'package:deskconn_mobile_app/core/wamp/desktop_connection_manager.dart';
@@ -424,24 +424,20 @@ class TerminalController {
     if (!_connecting && _attachment == null) await _connectAndRun();
   }
 
+  @visibleForTesting
+  void listenForInput() => _listenForInput();
+
   void _listenForInput() {
     terminal.onResize = (int width, int height, int pixelWidth, int pixelHeight) {
       _resizeTimer?.cancel();
       _resizeTimer = Timer(const Duration(milliseconds: 100), requestRedraw);
     };
     terminal.onOutput = (String data) {
-      if (!_running || data.isEmpty) return;
-      var output = data;
-      if (ctrl) {
-        output = _applyCtrl(output);
-        ctrl = false;
-        onModifierChanged?.call();
-      }
-      if (alt) {
-        output = '\x1b$output';
-        alt = false;
-        onModifierChanged?.call();
-      }
+      if (!isActive || data.isEmpty) return;
+      if ((!ctrl && !alt) || _report.hasMatch(data) || _modifierKey.hasMatch(data)) return sendSpecialKey(data);
+      final output = _withModifiers(data);
+      ctrl = alt = false;
+      onModifierChanged?.call();
       sendSpecialKey(output);
     };
   }
@@ -492,6 +488,40 @@ class TerminalController {
     unawaited(_connectAndRun());
   }
 
+  /// What the terminal sends by itself: focus, mouse, replies to queries, pasted text, and the
+  /// release of a key.
+  static final _report = RegExp(
+    r'^\x1b(?:\[(?:[IOM<>?]|200~|\d+(?:;\d+)*[Rnt]|[\d:]*;\d*:3(?:;[\d:]*)?[A-Za-z~]|(?:\d*;){3}0;\d*;\d*_)|[\]P_^])',
+  );
+
+  /// Shift, a lock key or another modifier pressed by itself.
+  static final _modifierKey = RegExp(
+    r'^\x1b\[(?:(?:1[678]|20|9[12]|14[45]|16[0-5]);[\d;]*_|(?:5735[89]|57360|5744[1-9]|5745[0-4])(?:[:;][\d:;]*)?u)$',
+  );
+  static final _unicodeKey = RegExp(r'^\x1b\[([\d:]+)(?:;(\d*)([^;u]*))?((?:;[^u]*)?)u$');
+
+  /// A key as Windows consoles read it: `Vk;Sc;Uc;Kd;Cs;Rc`.
+  static final _windowsKey = RegExp(r'^\x1b\[(\d*;\d*);(\d*);(\d*);(\d*);(\d*)_$');
+
+  String _withModifiers(String data) {
+    final record = _windowsKey.firstMatch(data);
+    if (record != null) {
+      final char = int.tryParse(record[2]!) ?? 0;
+      final letter = char | 0x20;
+      final typed = ctrl && letter >= 97 && letter <= 122 ? letter - 96 : char;
+      final held = (int.tryParse(record[4]!) ?? 0) | (alt ? 2 : 0) | (ctrl ? 8 : 0);
+      return '\x1b[${record[1]};$typed;${record[3]};$held;${record[5]}_';
+    }
+    final key = _unicodeKey.firstMatch(data);
+    if (key != null) {
+      final held = (int.tryParse(key[2] ?? '') ?? 1) - 1;
+      final modifiers = (held | (alt ? 2 : 0) | (ctrl ? 4 : 0)) + 1;
+      return '\x1b[${key[1]};$modifiers${key[3] ?? ''}u';
+    }
+    final output = ctrl && !data.startsWith('\x1b') ? _applyCtrl(data) : data;
+    return alt ? '\x1b$output' : output;
+  }
+
   String _applyCtrl(String data) {
     return data.runes.map((code) {
       if (code >= 97 && code <= 122) return String.fromCharCode(code - 96);
@@ -517,6 +547,19 @@ class TerminalController {
   void sendHome() => sendSpecialKey('\x1b[H');
   void sendEnd() => sendSpecialKey('\x1b[F');
   void sendDel() => sendSpecialKey('\x1b[3~');
+
+  int _views = 0;
+
+  void attachView() => _views++;
+
+  void detachView() {
+    _views--;
+    _freeTerminal();
+  }
+
+  void _freeTerminal() {
+    if (_disposed && _views == 0) terminal.dispose();
+  }
 
   void clearScreen() {
     terminal.write('\x1b[2J\x1b[3J\x1b[H');
@@ -544,6 +587,7 @@ class TerminalController {
     _attachment = null;
     final id = _sessionId;
     _fireExit();
+    _freeTerminal();
     if (handle != null) await handle.close();
     if (attachment != null) await attachment.detach();
     if (id != null && endSession) await _endSession(id);

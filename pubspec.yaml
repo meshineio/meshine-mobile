@@ -48,8 +48,7 @@ dependencies:
   provider: ^6.1.5+1
   shared_preferences: ^2.2.2
 
-  xterm:
-    git: https://github.com/xconnio/xterm.dart
+  ghostty_dart_xterm: ^0.1.7
   xconn: ^0.14.0
   app_engine:
     git:
@@ -143,3 +142,6 @@ flutter:
   #
   # For details regarding fonts from package dependencies,
   # see https://flutter.dev/to/font-from-package
+
+dependency_overrides:
+  code_assets: ^2.2.0
