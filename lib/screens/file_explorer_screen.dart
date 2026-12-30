@@ -26,6 +26,7 @@ import 'package:deskconn_mobile_app/screens/text_editor_screen.dart';
 import 'package:deskconn_mobile_app/theme/colors.dart';
 import 'package:deskconn_mobile_app/theme/overlay.dart';
 import 'package:deskconn_mobile_app/widgets/share_link_sheet.dart';
+import 'package:deskconn_mobile_app/widgets/transfer_dialog.dart';
 
 class FileExplorerScreen extends StatefulWidget {
   final DesktopSessionLaunchConfig config;
@@ -1007,39 +1008,31 @@ class _FileExplorerScreenState extends State<FileExplorerScreen> {
 
   Future<void> _downloadFile(FileEntry entry) async {
     final path = _fullPath(entry);
-    var dialogShown = false;
+    final dialog = TransferDialog(Navigator.of(context, rootNavigator: true), title: entry.name, action: 'Downloading');
     try {
       final saved = await downloadToPhone(
         context,
         realm: widget.config.realm,
         name: entry.name,
         size: entry.size,
-        fetch: (onProgress) => _downloadBytes(path, entry.name, onProgress: onProgress),
-        onDownloading: () {
-          dialogShown = true;
-          showDialog(
-            context: context,
-            barrierDismissible: false,
-            builder: (_) => AlertDialog(
-              content: Row(
-                children: [
-                  const CircularProgressIndicator(),
-                  const SizedBox(width: 20),
-                  Expanded(child: Text('Downloading ${entry.name}…', overflow: TextOverflow.ellipsis)),
-                ],
-              ),
-            ),
-          );
-        },
+        fetch: (onProgress) => _downloadBytes(
+          path,
+          entry.name,
+          onProgress: (received, total) {
+            onProgress(received, total);
+            dialog.update(received, total);
+          },
+          cancelled: () => dialog.cancelled,
+        ),
+        onDownloading: dialog.show,
       );
-      if (!mounted) return;
-      if (dialogShown) Navigator.of(context, rootNavigator: true).pop();
-      if (saved != null) showSavedSnackBar(context, saved, entry.name);
+      dialog.close();
+      if (mounted && saved != null) showSavedSnackBar(context, saved, entry.name);
+    } on TransferCancelled {
+      dialog.close();
     } catch (e) {
-      if (mounted) {
-        if (dialogShown) Navigator.of(context, rootNavigator: true).pop();
-        _showErrorSnackBar(fileErrorMessage(e, 'Could not download.'));
-      }
+      dialog.close();
+      if (mounted) _showErrorSnackBar(fileErrorMessage(e, 'Could not download.'));
     }
   }
 
@@ -1047,6 +1040,7 @@ class _FileExplorerScreenState extends State<FileExplorerScreen> {
     String path,
     String name, {
     void Function(int received, int total)? onProgress,
+    bool Function()? cancelled,
   }) async {
     final fsService = DesktopConnectionManager().get(widget.config.realm)?.fileStreamService;
     if (fsService == null) throw Exception('Download requires a connection');
@@ -1054,20 +1048,22 @@ class _FileExplorerScreenState extends State<FileExplorerScreen> {
     final tempFile = File('${(await getTemporaryDirectory()).path}/.dl_${DateTime.now().microsecondsSinceEpoch}_$name');
     final raf = await tempFile.open(mode: FileMode.write);
     try {
-      await fsService.downloadFile(
-        path,
-        raf,
-        onProgress: (received, total) {
-          if (total > 0) onProgress?.call(received, total);
-        },
-      );
-    } finally {
-      await raf.close();
-    }
-    try {
+      try {
+        await fsService.downloadFile(
+          path,
+          raf,
+          onProgress: (received, total) {
+            if (total > 0) onProgress?.call(received, total);
+          },
+          cancelled: cancelled,
+        );
+      } finally {
+        await raf.close();
+      }
       return await tempFile.readAsBytes();
     } finally {
-      unawaited(tempFile.delete());
+      // Also when the download failed or was cancelled part way.
+      unawaited(tempFile.delete().catchError((Object _) => tempFile));
     }
   }
 
@@ -1082,88 +1078,27 @@ class _FileExplorerScreenState extends State<FileExplorerScreen> {
     }
 
     final remotePath = _currentBrowse!.path;
-    if (!mounted) return;
+    final controller = _controller;
+    if (!mounted || controller == null) return;
 
-    final nav = Navigator.of(context, rootNavigator: true);
     final messenger = ScaffoldMessenger.of(context);
-
-    int totalBytes = 0;
+    final dialog = TransferDialog(Navigator.of(context, rootNavigator: true), title: picked.name, action: 'Uploading')
+      ..show();
     try {
-      totalBytes = (await File(localPath).stat()).size;
-    } catch (_) {}
-
-    if (!mounted) return;
-
-    final progressNotifier = ValueNotifier<double>(0.0);
-    final statusNotifier = ValueNotifier<String>(
-      totalBytes > 0 ? '0 B / ${formatSize(totalBytes)}  (0%)' : 'Preparing…',
-    );
-
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => PopScope(
-        canPop: false,
-        child: AlertDialog(
-          title: Text(picked.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15)),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              ValueListenableBuilder<double>(
-                valueListenable: progressNotifier,
-                builder: (_, progress, _) => LinearProgressIndicator(value: progress),
-              ),
-              const SizedBox(height: 10),
-              ValueListenableBuilder<String>(
-                valueListenable: statusNotifier,
-                builder: (_, status, _) => Text(status, style: const TextStyle(fontSize: 13)),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-
-    try {
-      final fsService = DesktopConnectionManager().get(widget.config.realm)?.fileStreamService;
-      if (fsService == null) throw Exception('Upload requires a connection');
-      final work = BackgroundWorkItem(
-        id: 'upload:$localPath:${DateTime.now().microsecondsSinceEpoch}',
-        realm: widget.config.realm,
-        kind: BackgroundWorkKind.upload,
-        file: localPath.split('/').last,
-        notifyWhenDone: true,
-      );
-      // An upload keeps the desktop connected even if the user leaves the app meanwhile.
-      await BackgroundWork.instance.track(
-        work,
-        () => fsService.uploadFile(
-          localPath,
-          remotePath,
-          onProgress: (sent, total) {
-            if (total <= 0) return;
-            final fraction = (sent / total).clamp(0.0, 1.0);
-            BackgroundWork.instance.update(work.id, done: sent, total: total);
-            progressNotifier.value = fraction;
-            final pct = (fraction * 100).toStringAsFixed(0);
-            statusNotifier.value = '${formatSize(sent)} / ${formatSize(total)}  ($pct%)';
-          },
-        ),
-      );
-      progressNotifier.value = 1.0;
-      statusNotifier.value = 'Done';
+      // Keeps the desktop connected even if the user leaves the app meanwhile, and deletes what
+      // it wrote if cancelled.
+      await controller.upload(localPath, remotePath, onProgress: dialog.update, cancelled: () => dialog.cancelled);
+      dialog.close();
+      messenger.showSnackBar(SnackBar(content: Text('${picked.name} uploaded')));
       if (mounted) {
-        nav.pop();
-        messenger.showSnackBar(SnackBar(content: Text('${picked.name} uploaded')));
         _invalidateCacheFor(remotePath);
         _loadPath(remotePath);
       }
+    } on TransferCancelled {
+      dialog.close();
     } catch (e) {
-      if (mounted) {
-        nav.pop();
-        _showErrorSnackBar(fileErrorMessage(e, 'Could not upload.'));
-      }
+      dialog.close();
+      if (mounted) _showErrorSnackBar(fileErrorMessage(e, 'Could not upload.'));
     }
   }
 

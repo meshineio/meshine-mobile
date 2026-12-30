@@ -153,8 +153,9 @@ class FileStreamService {
       final worker = await _openChannel('read');
       try {
         while (workerError == null) {
-          if (cancelled?.call() ?? false) throw const TransferCancelled();
+          // Done first: cancelled as the last chunk arrived, the transfer has finished.
           if (nextIndex >= offsets.length) return;
+          if (cancelled?.call() ?? false) throw const TransferCancelled();
           final offset = offsets[nextIndex++];
           final length = min(_downloadChunkSize, size - offset);
           await worker.readChunk(path, relPath, offset, length, (pieceOffset, piece) {
@@ -180,6 +181,9 @@ class FileStreamService {
     String remoteDir, {
     int numWorkers = _defaultParallelWorkers,
     void Function(int sent, int total)? onProgress,
+    // Asked between chunks: once true, the upload stops with TransferCancelled, leaving the file
+    // on the desktop part written (see FileExplorerController.upload).
+    bool Function()? cancelled,
   }) async {
     final file = File(localPath);
     final size = await file.length();
@@ -200,6 +204,7 @@ class FileStreamService {
     } finally {
       await initChannel.close();
     }
+    if (cancelled?.call() ?? false) throw const TransferCancelled();
 
     if (size == 0) {
       onProgress?.call(0, 0);
@@ -216,7 +221,9 @@ class FileStreamService {
       final raf = await file.open();
       try {
         while (workerError == null) {
+          // Done first: cancelled as the last chunk arrived, the transfer has finished.
           if (nextIndex >= offsets.length) return;
+          if (cancelled?.call() ?? false) throw const TransferCancelled();
           final offset = offsets[nextIndex++];
           final length = min(_parallelChunkSize, size - offset);
           await raf.setPosition(offset);

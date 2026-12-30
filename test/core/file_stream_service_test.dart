@@ -246,6 +246,44 @@ void main() {
     expect(peer.channels.every((channel) => channel.closed), isTrue);
   });
 
+  test('a cancelled upload stops between chunks and closes its streams', () async {
+    final directory = await Directory.systemTemp.createTemp('file-stream-test-');
+    addTearDown(() => directory.delete(recursive: true));
+    // Three 4 MB chunks, sent by one worker: cancelled once the first is sent.
+    final file = await File('${directory.path}/upload').writeAsBytes(Uint8List(12 * 1024 * 1024));
+    final peer = _Peer();
+    var sent = 0;
+    await expectLater(
+      FileStreamService(
+        peer,
+      ).uploadFile(file.path, '/', numWorkers: 1, onProgress: (done, total) => sent = done, cancelled: () => sent > 0),
+      throwsA(isA<TransferCancelled>()),
+    );
+    expect(sent, 4 * 1024 * 1024);
+    expect(peer.channels.every((channel) => channel.closed), isTrue);
+  });
+
+  test('an upload cancelled as its last chunk is sent has finished', () async {
+    final directory = await Directory.systemTemp.createTemp('file-stream-test-');
+    addTearDown(() => directory.delete(recursive: true));
+    final file = await File('${directory.path}/upload').writeAsBytes(Uint8List(4 * 1024 * 1024));
+    var sent = 0;
+    await FileStreamService(
+      _Peer(),
+    ).uploadFile(file.path, '/', onProgress: (done, total) => sent = done, cancelled: () => sent > 0);
+    expect(sent, 4 * 1024 * 1024);
+  });
+
+  test('an empty file cancelled while its upload starts is cancelled', () async {
+    final directory = await Directory.systemTemp.createTemp('file-stream-test-');
+    addTearDown(() => directory.delete(recursive: true));
+    final file = await File('${directory.path}/empty').writeAsBytes(const []);
+    await expectLater(
+      FileStreamService(_Peer()).uploadFile(file.path, '/', cancelled: () => true),
+      throwsA(isA<TransferCancelled>()),
+    );
+  });
+
   test('upload retains ready and final acknowledgements received during send', () async {
     final directory = await Directory.systemTemp.createTemp('file-stream-test-');
     addTearDown(() => directory.delete(recursive: true));
