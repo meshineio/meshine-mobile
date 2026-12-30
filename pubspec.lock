@@ -1439,10 +1439,10 @@ packages:
     dependency: "direct main"
     description:
       name: xconn
-      sha256: d3106e3456dcb2afcdbcd3603980decd242b5e5087b6e120f5e05324a4324966
+      sha256: d86da57a06ca3a11451e5f7e85b0b526851c6f6a1a5cd5aad53695da29f16d19
       url: "https://pub.dev"
     source: hosted
-    version: "0.13.0"
+    version: "0.14.0"
   xdg_directories:
     dependency: transitive
     description:
