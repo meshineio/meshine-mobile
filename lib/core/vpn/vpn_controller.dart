@@ -66,8 +66,11 @@ class VpnController extends ChangeNotifier {
       _checkCurrent(generation);
 
       final link = await _openLink(config);
+      if (generation != _generation) {
+        await link.release();
+        throw const _Superseded();
+      }
       _link = link;
-      _checkCurrent(generation);
 
       final tunnel = VpnTunnel(link.channel);
       _tunnel = tunnel;
@@ -169,6 +172,8 @@ class _DesktopVpnLink implements VpnLink {
 }
 
 Future<VpnLink> openDesktopVpnLink(DesktopSessionLaunchConfig config) async {
+  // Only the user connects the VPN.
+  DesktopConnectionManager().allowReconnect(config.realm);
   final connection = await DesktopConnectionManager().connectStandalone(
     realm: config.realm,
     authId: config.authId,

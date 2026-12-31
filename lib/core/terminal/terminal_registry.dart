@@ -123,7 +123,7 @@ class TerminalGroup extends ChangeNotifier {
   void _unfollow(TerminalTab tab) => tab.controller.activity.removeListener(notifyListeners);
 
   /// Closes every tab, done once their sessions are ended on the desktop.
-  Future<void> closeAll() async {
+  Future<void> closeAll({bool endSessions = true}) async {
     // Out of the group first: a closing tab's exit would otherwise remove it from the list being
     // closed.
     final tabs = List.of(_tabs);
@@ -132,7 +132,7 @@ class TerminalGroup extends ChangeNotifier {
     for (final tab in tabs) {
       _unfollow(tab);
     }
-    final closing = [for (final tab in tabs) tab.controller.close()];
+    final closing = [for (final tab in tabs) tab.controller.close(endSession: endSessions)];
     notifyListeners();
     await Future.wait(closing);
   }
@@ -184,9 +184,10 @@ class TerminalRegistry {
 
   /// Closes the realm's terminals and then, unless [release] is false, its connection, which
   /// ending their sessions needs.
-  Future<void> closeTerminal(String realm, {bool release = true}) async {
-    final group = _groups.remove(realm);
-    await group?.closeAll();
+  Future<void> closeTerminal(String realm, {bool release = true, bool endSessions = true}) async {
+    // A terminal still on screen keeps its group, for the sessions opened in it later.
+    final group = endSessions ? _groups.remove(realm) : _groups[realm];
+    await group?.closeAll(endSessions: endSessions);
     if (release) await DesktopConnectionManager().release(realm);
   }
 }

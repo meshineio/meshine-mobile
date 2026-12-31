@@ -67,6 +67,14 @@ class TerminalTabException implements Exception {
   String toString() => message;
 }
 
+/// Thrown for a machine the user disconnected, until they reconnect it.
+class MachineDisconnected implements Exception {
+  const MachineDisconnected();
+
+  @override
+  String toString() => 'You disconnected this machine. Reconnect it from Machines.';
+}
+
 class DesktopConnectionConfig {
   final String realm;
   final String authId;
@@ -154,6 +162,43 @@ class DesktopConnectionManager {
       await release(realm);
       _userDisconnects.add(realm);
     }
+  }
+
+  final Set<String> _disconnectedRealms = {};
+  final Map<String, int> _realmGeneration = {};
+  final StreamController<String> _userReconnects = StreamController.broadcast();
+
+  /// Allowed again, but not connected yet.
+  final Set<String> _awaitedRealms = {};
+
+  /// The realms connected again after [disconnect], once their desktop has answered.
+  Stream<String> get userReconnects => _userReconnects.stream;
+
+  bool isDisconnectedByUser(String realm) => _disconnectedRealms.contains(realm);
+
+  /// Refuses new sessions to [realm] until [allowReconnect], so that nothing brings it back but
+  /// the user.
+  void refuseReconnect(String realm) {
+    _awaitedRealms.remove(realm);
+    if (_disconnectedRealms.add(realm)) agentStatusRevision.value++;
+  }
+
+  /// Closes [realm]'s session, and refuses new ones like [refuseReconnect].
+  Future<void> disconnect(String realm) async {
+    refuseReconnect(realm);
+    await releaseAndAbandon(realm);
+    _reconnectGeneration[realm] = (_reconnectGeneration[realm] ?? 0) + 1;
+    _activeReconnectingRealms.remove(realm);
+    _recomputeReconnecting();
+    _userDisconnects.add(realm);
+  }
+
+  void _reportReconnect(String realm) {
+    if (_awaitedRealms.remove(realm)) _userReconnects.add(realm);
+  }
+
+  void allowReconnect(String realm) {
+    if (_disconnectedRealms.remove(realm)) _awaitedRealms.add(realm);
   }
 
   final Set<String> _suspendedRealms = {};
@@ -312,6 +357,7 @@ class DesktopConnectionManager {
     required bool webRtcEnabled,
     required String privateKey,
   }) {
+    if (_disconnectedRealms.contains(realm)) return Future.error(const MachineDisconnected());
     _suspendedRealms.remove(realm);
     _savedConfigs[realm] = DesktopConnectionConfig(
       realm: realm,
@@ -371,6 +417,7 @@ class DesktopConnectionManager {
     }
 
     final generation = _connectGeneration;
+    final realmGeneration = _realmGeneration[realm];
     final connection = await _negotiateConnection(
       realm: realm,
       authId: authId,
@@ -379,7 +426,9 @@ class DesktopConnectionManager {
     );
 
     // Closed or superseded while negotiating: it must not replace a newer connection.
-    if (generation != _connectGeneration || !connection.session.isConnected()) {
+    if (generation != _connectGeneration ||
+        realmGeneration != _realmGeneration[realm] ||
+        !connection.session.isConnected()) {
       final disposeFuture = connection.dispose();
       if (connection.negotiatesDirect) _markWebRtcDisposed(realm, disposeFuture);
       throw StateError('Session closed while connecting');
@@ -395,8 +444,9 @@ class DesktopConnectionManager {
     });
     if (connection.isAgentOnline) {
       agentStatusRevision.value++;
+      _reportReconnect(realm);
     } else {
-      unawaited(ensureAgentOnline(connection).catchError((_) {}));
+      unawaited(ensureAgentOnline(connection).then((_) => _reportReconnect(realm)).catchError((_) {}));
     }
     // Join the automatic start so a failure also clears the retry guard.
     if (connection.negotiatesDirect) _startDirect(realm, connection);
@@ -410,6 +460,7 @@ class DesktopConnectionManager {
     required bool webRtcEnabled,
     required String privateKey,
   }) async {
+    if (_disconnectedRealms.contains(realm)) throw const MachineDisconnected();
     // Standalone profiles (the VPN) need raw WebRTC channels, so they negotiate
     // the legacy path; the hub session alone is not enough for them.
     final connection = await _negotiateConnection(
@@ -841,6 +892,23 @@ class DesktopConnectionManager {
     return _release(realm, forget: true);
   }
 
+  /// Like [release], and an attempt under way ends too: the next one starts anew instead of joining
+  /// it.
+  Future<void> releaseAndAbandon(String realm) {
+    final released = release(realm);
+    _realmGeneration[realm] = (_realmGeneration[realm] ?? 0) + 1;
+    if (_pendingConnections.containsKey('session:$realm')) {
+      _pendingConnections.remove('session:$realm');
+      _recomputeReconnecting();
+    }
+    return released;
+  }
+
+  /// Releases [realm] unless [connection] has been replaced meanwhile.
+  Future<void> releaseConnection(String realm, DesktopConnection connection) async {
+    if (_connections['session:$realm'] == connection) await release(realm);
+  }
+
   Future<void> _release(String realm, {required bool forget}) async {
     final key = 'session:$realm';
     if (forget) {
@@ -919,6 +987,8 @@ class DesktopConnectionManager {
     _noWebRtcSupportRealms.clear();
     _everConnectedRealms.clear();
     _savedConfigs.clear();
+    _disconnectedRealms.clear();
+    _awaitedRealms.clear();
     _activeReconnectingRealms.clear();
     _reconnectGeneration.clear();
     directRealms.value = const {};

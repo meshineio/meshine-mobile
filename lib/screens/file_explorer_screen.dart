@@ -89,6 +89,9 @@ class _FileExplorerScreenState extends State<FileExplorerScreen> {
     _initialize();
     _scrollController.addListener(_onScroll);
     ConnectivityService().addListener(_handleConnectivityChanged);
+    _userReconnects = DesktopConnectionManager().userReconnects.listen((realm) {
+      if (realm == widget.config.realm && _controller == null && !_initializing) unawaited(_initialize());
+    });
   }
 
   @override
@@ -97,8 +100,11 @@ class _FileExplorerScreenState extends State<FileExplorerScreen> {
     _scrollController.dispose();
     _searchController.dispose();
     ConnectivityService().removeListener(_handleConnectivityChanged);
+    unawaited(_userReconnects.cancel());
     super.dispose();
   }
+
+  late final StreamSubscription<String> _userReconnects;
 
   void _handleConnectivityChanged() {
     if (!mounted || !ConnectivityService().hasConnection || _controller != null) return;
@@ -120,7 +126,18 @@ class _FileExplorerScreenState extends State<FileExplorerScreen> {
     });
   }
 
+  bool _initializing = false;
+
   Future<void> _initialize() async {
+    _initializing = true;
+    try {
+      await _connectAndLoad();
+    } finally {
+      _initializing = false;
+    }
+  }
+
+  Future<void> _connectAndLoad() async {
     if (!mounted) return;
     _log('initialize');
 
@@ -222,7 +239,11 @@ class _FileExplorerScreenState extends State<FileExplorerScreen> {
       _resumePath = _currentCategory != null ? '' : current.path;
       _resumeCategory = _currentCategory;
     }
-    await DesktopConnectionManager().release(widget.config.realm);
+    final manager = DesktopConnectionManager();
+    // Another screen may have connected again already.
+    if (manager.peek(widget.config.realm)?.session == _controller?.session) {
+      await manager.release(widget.config.realm);
+    }
     _controller = null;
     await _initialize();
   }
@@ -796,7 +817,13 @@ class _FileExplorerScreenState extends State<FileExplorerScreen> {
               child: Text(_error!, textAlign: TextAlign.center),
             ),
             const SizedBox(height: 16),
-            ElevatedButton(onPressed: _reconnect, child: const Text('Reconnect')),
+            ElevatedButton(
+              onPressed: () {
+                DesktopConnectionManager().allowReconnect(widget.config.realm);
+                unawaited(_reconnect());
+              },
+              child: const Text('Reconnect'),
+            ),
           ],
         ),
       );
@@ -1792,7 +1819,7 @@ class _FilePreviewScreenState extends State<FilePreviewScreen> {
       final tempDir = await getTemporaryDirectory();
       final tempFile = File('${tempDir.path}/$remoteName');
       await tempFile.writeAsBytes(bytes);
-      await widget.controller.upload(tempFile.path, dir.isEmpty ? '/' : dir);
+      await widget.controller.upload(tempFile.path, dir.isEmpty ? '/' : dir, stopOnDisconnect: false);
       tempFile.delete().catchError((Object _) => tempFile);
       _contentChanged = true;
       if (mounted) {

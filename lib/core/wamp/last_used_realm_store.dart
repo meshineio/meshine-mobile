@@ -13,6 +13,10 @@ class LastUsedRealmStore {
     return prefs.getString(_key);
   }
 
+  static Future<void> forget(String realm) async {
+    if (await get() == realm) await clear();
+  }
+
   static Future<void> clear() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_key);

@@ -82,6 +82,7 @@ class _MachinePagerState extends State<MachinePager> {
   late final PageController _controller;
   late int _page;
   bool _showSettings = false;
+  late final StreamSubscription<String> _reconnects;
 
   DesktopPageHandle get _current => _handles[_page];
 
@@ -99,6 +100,9 @@ class _MachinePagerState extends State<MachinePager> {
       handle.status.addListener(_refresh);
       handle.openSettings = () => setState(() => _showSettings = true);
     }
+    _reconnects = DesktopConnectionManager().userReconnects.listen((realm) {
+      if (realm == _desktops[_page]['realm']?.toString()) _rememberCurrentDesktop();
+    });
     _claimOpenTarget(starting: true);
     _rememberCurrentDesktop();
     _controller = PageController(initialPage: _page);
@@ -113,6 +117,9 @@ class _MachinePagerState extends State<MachinePager> {
     final index = _desktops.indexWhere((d) => d['realm']?.toString() == target.realm);
     if (index < 0) return;
     OpenTargets.instance.pending.value = null;
+    final manager = DesktopConnectionManager();
+    final wasDisconnected = manager.isDisconnectedByUser(target.realm);
+    manager.allowReconnect(target.realm);
     // Screens open on top of the desktop, such as a terminal, close for it.
     if (!starting) {
       final route = ModalRoute.of(context);
@@ -128,11 +135,13 @@ class _MachinePagerState extends State<MachinePager> {
     if (!starting && _showSettings) setState(() => _showSettings = false);
     final app = target.app;
     if (app != null) _handles[index].openApp.value = app;
+    if (wasDisconnected && !starting) _handles[index].retryConnection?.call();
   }
 
   @override
   void dispose() {
     OpenTargets.instance.pending.removeListener(_claimOpenTarget);
+    unawaited(_reconnects.cancel());
     for (final handle in _handles) {
       handle.dispose();
     }
@@ -151,7 +160,9 @@ class _MachinePagerState extends State<MachinePager> {
 
   void _rememberCurrentDesktop() {
     final realm = _desktops[_page]['realm']?.toString();
-    if (realm != null) unawaited(LastUsedRealmStore.set(realm));
+    if (realm != null && !DesktopConnectionManager().isDisconnectedByUser(realm)) {
+      unawaited(LastUsedRealmStore.set(realm));
+    }
   }
 
   @override
@@ -248,6 +259,7 @@ class _DesktopDetailsScreenState extends State<DesktopDetailsScreen>
   Session? _appsWatchSession;
   StreamSubscription<String>? _disconnects;
   StreamSubscription<String>? _userDisconnects;
+  StreamSubscription<String>? _userReconnects;
 
   /// Set when the user disconnected from the notification: the screen stays
   /// offline instead of reconnecting by itself, until the user retries.
@@ -277,6 +289,11 @@ class _DesktopDetailsScreenState extends State<DesktopDetailsScreen>
       if (realm != _realm || !mounted) return;
       _userDisconnected = true;
       setState(() => _connectionStatus = DesktopConnectionStatus.offline);
+    });
+    _userReconnects = DesktopConnectionManager().userReconnects.listen((realm) {
+      if (realm != _realm || !mounted) return;
+      _userDisconnected = false;
+      if (!_manualRetryInFlight) unawaited(_probeDesktopConnection());
     });
     WidgetsBinding.instance.addObserver(this);
     final handle = widget.handle;
@@ -400,6 +417,7 @@ class _DesktopDetailsScreenState extends State<DesktopDetailsScreen>
     DesktopConnectionManager().directRealms.removeListener(_handleDirectChanged);
     unawaited(_disconnects?.cancel());
     unawaited(_userDisconnects?.cancel());
+    unawaited(_userReconnects?.cancel());
     _windowManager.dispose();
     for (final image in _appSnapshots.values) {
       image.dispose();
@@ -974,6 +992,12 @@ class _DesktopDetailsScreenState extends State<DesktopDetailsScreen>
   Future<void> _probeDesktopConnection() async {
     final realm = _realm;
 
+    if (realm != null && DesktopConnectionManager().isDisconnectedByUser(realm)) {
+      _userDisconnected = true;
+      if (mounted) setState(() => _connectionStatus = DesktopConnectionStatus.offline);
+      return;
+    }
+
     // Check the network first: right after the radio drops, a cached session
     // can still report connected for a moment and would flip us back to p2p.
     if (!ConnectivityService().hasConnection) {
@@ -996,6 +1020,7 @@ class _DesktopDetailsScreenState extends State<DesktopDetailsScreen>
 
     final cached = realm == null ? null : DesktopConnectionManager().get(realm);
     if (cached != null && cached.isAgentOnline) {
+      _userDisconnected = false;
       if (mounted) {
         setState(() => _connectionStatus = cached.isP2P ? DesktopConnectionStatus.p2p : DesktopConnectionStatus.routed);
       }
@@ -1020,6 +1045,7 @@ class _DesktopDetailsScreenState extends State<DesktopDetailsScreen>
 
     final status = await _attemptConnection(realm, authId, privateKey, webRtcEnabled);
     if (status != null) {
+      _userDisconnected = false;
       if (mounted) {
         setState(() => _connectionStatus = status);
       }
@@ -1030,10 +1056,29 @@ class _DesktopDetailsScreenState extends State<DesktopDetailsScreen>
       return;
     }
 
+    if (await _showReplacement(realm)) return;
+    if (_userDisconnected) {
+      if (mounted) setState(() => _connectionStatus = DesktopConnectionStatus.offline);
+      return;
+    }
     if (mounted) {
       setState(() => _connectionStatus = DesktopConnectionStatus.checking);
     }
     unawaited(_retryInBackground(realm, authId, privateKey, webRtcEnabled));
+  }
+
+  /// Shows the connection another screen made while this one's attempt failed, if any.
+  Future<bool> _showReplacement(String realm) async {
+    final connection = DesktopConnectionManager().peek(realm);
+    if (connection == null || !await _isDesktopAgentOnline(connection)) return false;
+    if (mounted && DesktopConnectionManager().peek(realm) == connection) {
+      _userDisconnected = false;
+      setState(
+        () => _connectionStatus = connection.isP2P ? DesktopConnectionStatus.p2p : DesktopConnectionStatus.routed,
+      );
+      _refreshDesktop(connection.session);
+    }
+    return true;
   }
 
   bool _manualRetryInFlight = false;
@@ -1051,6 +1096,7 @@ class _DesktopDetailsScreenState extends State<DesktopDetailsScreen>
 
     _manualRetryInFlight = true;
     _userDisconnected = false;
+    DesktopConnectionManager().allowReconnect(realm);
     setState(() => _connectionStatus = DesktopConnectionStatus.checking);
     try {
       final authId = await DeviceIdentity.desktopAuthId();
@@ -1078,7 +1124,7 @@ class _DesktopDetailsScreenState extends State<DesktopDetailsScreen>
   Future<void> _retryInBackground(String realm, String authId, String privateKey, bool webRtcEnabled) async {
     for (var i = 0; i < 2; i++) {
       await Future.delayed(Duration(milliseconds: 1000 * (i + 1)));
-      if (!mounted) return;
+      if (!mounted || _userDisconnected) return;
       if (!ConnectivityService().hasConnection) {
         setState(() => _connectionStatus = DesktopConnectionStatus.offline);
         return;
@@ -1093,6 +1139,7 @@ class _DesktopDetailsScreenState extends State<DesktopDetailsScreen>
         return;
       }
     }
+    if (await _showReplacement(realm)) return;
     if (mounted) {
       setState(() => _connectionStatus = DesktopConnectionStatus.offline);
     }
@@ -1134,7 +1181,7 @@ class _DesktopDetailsScreenState extends State<DesktopDetailsScreen>
         return connection.isP2P ? DesktopConnectionStatus.p2p : DesktopConnectionStatus.routed;
       }
 
-      await DesktopConnectionManager().release(realm);
+      await DesktopConnectionManager().releaseConnection(realm, connection);
       return null;
     } catch (e) {
       _appendTerminalLog("Desktop connection failed: ${e.toString().split('\n').first}");

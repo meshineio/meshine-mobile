@@ -242,6 +242,12 @@ class _TextEditorScreenState extends State<TextEditorScreen> with WidgetsBinding
     );
   }
 
+  void _retryConnect() {
+    final realm = widget.config?.realm;
+    if (realm != null) DesktopConnectionManager().allowReconnect(realm);
+    unawaited(_connect());
+  }
+
   Future<void> _connect() async {
     setState(() => _connectError = null);
     try {
@@ -843,7 +849,7 @@ class _TextEditorScreenState extends State<TextEditorScreen> with WidgetsBinding
 
   Widget _buildBody(_EditorDoc? doc) {
     if (_connectError != null) {
-      return _Message(icon: Icons.cloud_off_outlined, message: _connectError!, action: ('Retry', _connect));
+      return _Message(icon: Icons.cloud_off_outlined, message: _connectError!, action: ('Retry', _retryConnect));
     }
     if (_files == null) return const Center(child: CircularProgressIndicator());
     if (doc == null) {

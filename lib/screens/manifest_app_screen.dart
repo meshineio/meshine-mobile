@@ -193,7 +193,13 @@ class _ManifestAppViewState extends State<ManifestAppView> {
             children: [
               Text(error, textAlign: TextAlign.center),
               const SizedBox(height: 12),
-              FilledButton(onPressed: _load, child: const Text('Retry')),
+              FilledButton(
+                onPressed: () {
+                  DesktopConnectionManager().allowReconnect(widget.config.realm);
+                  unawaited(_load());
+                },
+                child: const Text('Retry'),
+              ),
             ],
           ),
         ),
