@@ -26,16 +26,22 @@ Future<DesktopSessionLaunchConfig> _launchConfig(String realm, String desktopNam
   );
 }
 
-/// Opens a terminal tab: a new session, or [resume], one the app had open.
+/// Opens a terminal tab: a new session in the folder of [previousSession], or [resume], one the app had open.
 Future<TerminalController> startNewTerminalTab({
   required String realm,
   required String desktopName,
   required bool webRtcEnabled,
   StoredTerminalSession? resume,
   bool takeover = false,
+  String? previousSession,
 }) async {
   final config = await _launchConfig(realm, desktopName, webRtcEnabled);
-  final controller = TerminalController(config: config, resume: resume, takeover: takeover);
+  final controller = TerminalController(
+    config: config,
+    resume: resume,
+    takeover: takeover,
+    previousSession: previousSession,
+  );
   unawaited(controller.start());
   return controller;
 }

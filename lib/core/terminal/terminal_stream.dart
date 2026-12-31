@@ -112,32 +112,57 @@ class TerminalAttachment {
   }
 }
 
+@visibleForTesting
+Map<String, dynamic> terminalOpenRequest({
+  String? attach,
+  String? token,
+  int? since,
+  bool takeover = false,
+  String? previous,
+  required int cols,
+  required int rows,
+}) => {
+  'op': attach == null ? 'create' : 'attach',
+  'session': ?attach,
+  if (token != null && token.isNotEmpty) 'token': token,
+  'since': ?since,
+  if (takeover) 'takeover': true,
+  if (attach == null && previous != null && previous.isNotEmpty) 'prev_session': previous,
+  'cols': cols,
+  'rows': rows,
+};
+
 /// Creates a session, or attaches to [attach] with [token] and [since], and serves its output to
 /// [onOutput] until [onEnd]. A new session's snapshot is not shown; a reattach's is, as it
 /// redraws the screen. [onOpen] gets each file or folder the desktop asks this device to open
 /// (`desk open`), by its absolute path on the desktop. [takeover] attaches to a session another device has open, which then lets
-/// go of it.
+/// go of it. A new session starts in the folder the shell of [previous] is in, if the desktop can tell.
 Future<TerminalAttachment> openTerminalSession(
   Session session, {
   String? attach,
   String? token,
   int? since,
   bool takeover = false,
+  String? previous,
   required int cols,
   required int rows,
   required void Function(Uint8List data) onOutput,
   required void Function(TerminalEnd end) onEnd,
   void Function(String path)? onOpen,
 }) async {
-  final (wire, reply) = await ShellWire.request(session, terminalStreamProcedure, {
-    'op': attach == null ? 'create' : 'attach',
-    'session': ?attach,
-    if (token != null && token.isNotEmpty) 'token': token,
-    'since': ?since,
-    if (takeover) 'takeover': true,
-    'cols': cols,
-    'rows': rows,
-  });
+  final (wire, reply) = await ShellWire.request(
+    session,
+    terminalStreamProcedure,
+    terminalOpenRequest(
+      attach: attach,
+      token: token,
+      since: since,
+      takeover: takeover,
+      previous: previous,
+      cols: cols,
+      rows: rows,
+    ),
+  );
   try {
     _throwIfRefused(reply);
   } catch (_) {

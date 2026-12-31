@@ -339,12 +339,14 @@ class _TerminalTabsViewState extends State<TerminalTabsView> {
 
   Future<void> _addTab() async {
     if (_addingTab) return;
+    final previousSession = _group.activeSessionId;
     setState(() => _addingTab = true);
     try {
       final controller = await startNewTerminalTab(
         realm: widget.realm,
         desktopName: widget.desktopName,
         webRtcEnabled: widget.webRtcEnabled,
+        previousSession: previousSession,
       );
       if (!mounted) {
         controller.dispose();

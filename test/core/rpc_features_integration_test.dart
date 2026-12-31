@@ -84,6 +84,29 @@ Future<void> terminalFeatures(Session session) async {
   terminal.send(Uint8List.fromList(utf8.encode('echo terminal-\$((40+2))\r')));
   await shown.future.timeout(const Duration(seconds: 15));
   expect([for (final s in await listTerminalSessions(session)) s.id], [terminal.session]);
+
+  final folder = (await Directory.systemTemp.createTemp('deskconn-folder-')).resolveSymbolicLinksSync();
+  terminal.send(Uint8List.fromList(utf8.encode('cd $folder && echo moved-\$((40+2))\r')));
+  while (!text.contains('moved-42')) {
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+  }
+  final started = Completer<void>();
+  var next = '';
+  final follower = await openTerminalSession(
+    session,
+    previous: terminal.session,
+    cols: 200,
+    rows: 24,
+    onOutput: (bytes) {
+      next += utf8.decode(bytes, allowMalformed: true);
+      if (next.contains('at:$folder:') && !started.isCompleted) started.complete();
+    },
+    onEnd: (_) {},
+  );
+  follower.send(Uint8List.fromList(utf8.encode('echo at:\$PWD:\r')));
+  await started.future.timeout(const Duration(seconds: 15));
+  await terminateTerminalSession(session, follower.session);
+  await Directory(folder).delete();
   await terminateTerminalSession(session, terminal.session);
   expect(await ended.future.timeout(const Duration(seconds: 15)), TerminalEnd.exited);
   await expectLater(

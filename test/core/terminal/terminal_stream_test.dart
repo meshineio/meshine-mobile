@@ -35,6 +35,33 @@ void main() {
     });
   });
 
+  group('the request that opens a terminal', () {
+    test('names the session whose folder a new one starts in', () {
+      expect(terminalOpenRequest(previous: 's1', cols: 80, rows: 24), {
+        'op': 'create',
+        'prev_session': 's1',
+        'cols': 80,
+        'rows': 24,
+      });
+    });
+
+    test('names none for the first tab', () {
+      expect(terminalOpenRequest(cols: 80, rows: 24), {'op': 'create', 'cols': 80, 'rows': 24});
+      expect(terminalOpenRequest(previous: '', cols: 80, rows: 24), isNot(contains('prev_session')));
+    });
+
+    test('names none when attaching, which leaves the folder alone', () {
+      expect(terminalOpenRequest(attach: 's2', token: 't2', since: 7, previous: 's1', cols: 80, rows: 24), {
+        'op': 'attach',
+        'session': 's2',
+        'token': 't2',
+        'since': 7,
+        'cols': 80,
+        'rows': 24,
+      });
+    });
+  });
+
   test('a desktop without the procedure falls back to the older shell', () {
     expect(isTerminalStreamUnsupported(Exception('wamp.error.no_such_procedure')), isTrue);
     expect(isTerminalStreamUnsupported(TerminalRefused(TerminalRefusal.notFound, 'gone')), isFalse);
