@@ -872,37 +872,40 @@ class _TerminalPaneState extends State<TerminalPane> with WidgetsBindingObserver
           key: _stackKey,
           children: [
             Positioned.fill(
-              child: Column(
-                children: [
-                  Expanded(
-                    child: NotificationListener<SizeChangedLayoutNotification>(
-                      onNotification: (_) {
-                        WidgetsBinding.instance.addPostFrameCallback((_) => _syncSelection());
-                        return false;
-                      },
-                      child: SizeChangedLayoutNotifier(child: _terminalArea()),
+              child: LayoutBuilder(
+                builder: (context, space) => Column(
+                  children: [
+                    Expanded(
+                      child: NotificationListener<SizeChangedLayoutNotification>(
+                        onNotification: (_) {
+                          WidgetsBinding.instance.addPostFrameCallback((_) => _syncSelection());
+                          return false;
+                        },
+                        child: SizeChangedLayoutNotifier(child: _terminalArea()),
+                      ),
                     ),
-                  ),
-                  if (_speech case final speech?)
-                    SpeechInputPanel(
-                      controller: speech,
-                      onInsert: (text) => _sendSpeech(text, enter: false),
-                      onSend: (text) => _sendSpeech(text, enter: true),
-                      onClose: _closeSpeech,
+                    if (_speech case final speech?)
+                      SpeechInputPanel(
+                        controller: speech,
+                        onInsert: (text) => _sendSpeech(text, enter: false),
+                        onSend: (text) => _sendSpeech(text, enter: true),
+                        onClose: _closeSpeech,
+                      ),
+                    AttachmentStrip(attachments: widget.controller.attachments),
+                    ListenableBuilder(
+                      listenable: _speech ?? _noSpeech,
+                      builder: (context, _) => Toolbar(
+                        controller: widget.controller,
+                        onAttach: _attach,
+                        onSpeak: _onMicKey,
+                        speaking: _speech != null,
+                        listening: _speech?.listening ?? false,
+                        shown: widget.active,
+                        roomy: space.maxHeight >= 260,
+                      ),
                     ),
-                  AttachmentStrip(attachments: widget.controller.attachments),
-                  ListenableBuilder(
-                    listenable: _speech ?? _noSpeech,
-                    builder: (context, _) => Toolbar(
-                      controller: widget.controller,
-                      onAttach: _attach,
-                      onSpeak: _onMicKey,
-                      speaking: _speech != null,
-                      listening: _speech?.listening ?? false,
-                      shown: widget.active,
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
             ..._selectionOverlay(),

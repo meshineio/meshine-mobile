@@ -492,6 +492,21 @@ void main() {
     expect(controller.sent, ['\x1b[I', '\x03']);
   });
 
+  test('CTRL and ALT apply to the symbol keys of the toolbar', () {
+    final controller = _RecordingTerminalController();
+    for (final symbol in ['/', '-', '~', '|']) {
+      controller
+        ..ctrl = true
+        ..sendTyped(symbol);
+      expect(controller.ctrl, isFalse);
+    }
+    controller
+      ..alt = true
+      ..sendTyped('-')
+      ..sendTyped('/');
+    expect(controller.sent, ['\x1f', '\x1f', '\x1e', '\x1c', '\x1b-', '/']);
+  });
+
   test('CTRL and ALT apply to one key, whatever sequence it sends', () {
     final controller = _RecordingTerminalController()..listenForInput();
     void press(String data, {bool ctrl = false, bool alt = false}) {
