@@ -6,7 +6,7 @@ import 'package:flutter/services.dart';
 
 /// The home screen after sign-in when no machine opens by itself: the same [MachinesTab] a desktop
 /// shows, on the default wallpaper. With no machines, the grid says so in the middle of the screen.
-/// Settings opens inside the tabs, as in a desktop, so the bar stays.
+/// More opens inside the tabs, as in a desktop, so the bar stays.
 class DesktopListScreen extends StatefulWidget {
   const DesktopListScreen({super.key});
 
@@ -15,7 +15,7 @@ class DesktopListScreen extends StatefulWidget {
 }
 
 class _DesktopListScreenState extends State<DesktopListScreen> {
-  /// Room left below a message for the Machines / Apps / Settings bar.
+  /// Room left below a message for the Machines / Apps / More bar.
   static const _tabBarClearance = 72.0;
 
   bool _showSettings = false;
@@ -38,7 +38,7 @@ class _DesktopListScreenState extends State<DesktopListScreen> {
   Widget build(BuildContext context) {
     return PopScope(
       canPop: !_showSettings,
-      // Back from Settings returns to the machines, as in a desktop.
+      // Back from More returns to the machines, as in a desktop.
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) setState(() => _showSettings = false);
       },

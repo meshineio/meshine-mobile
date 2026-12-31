@@ -7,18 +7,19 @@ import 'package:deskconn_mobile_app/screens/sign_in_screen.dart';
 import 'package:deskconn_mobile_app/theme/spacing.dart';
 import 'package:deskconn_mobile_app/widgets/content_width.dart';
 import 'package:deskconn_mobile_app/widgets/app_card.dart';
+import 'package:deskconn_mobile_app/widgets/section_header.dart';
 import 'package:deskconn_mobile_app/widgets/settings_tile.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-class SettingsScreen extends StatefulWidget {
-  const SettingsScreen({super.key});
+class MoreScreen extends StatefulWidget {
+  const MoreScreen({super.key});
 
   @override
-  State<SettingsScreen> createState() => _SettingsScreenState();
+  State<MoreScreen> createState() => _MoreScreenState();
 }
 
-class _SettingsScreenState extends State<SettingsScreen> {
+class _MoreScreenState extends State<MoreScreen> {
   Future<void> _chooseTheme(BuildContext context) async {
     await showDialog<void>(
       context: context,
@@ -74,12 +75,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget build(BuildContext context) {
     final theme = context.watch<ThemeProvider>();
 
+    // A standalone machine is reached without the cloud, so it has no shares or connection to choose.
+    final cloud = context.watch<SessionProvider>().standalone == null;
+
     return Scaffold(
-      appBar: AppBar(title: const Text('Settings')),
+      appBar: AppBar(title: const Text('More')),
       body: ContentWidth(
         child: ListView(
           padding: const EdgeInsets.all(DeskconnSpacing.md),
           children: [
+            const SectionHeader(title: 'MANAGEMENT'),
             AppCard(
               child: Column(
                 children: [
@@ -89,15 +94,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     trailing: const Icon(Icons.chevron_right, size: 20),
                     onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AccountScreen())),
                   ),
-                  // A standalone machine is reached without the cloud.
-                  if (context.watch<SessionProvider>().standalone == null) ...[
-                    const AppCardDivider(),
-                    SettingsTile(
-                      icon: Icons.settings_ethernet,
-                      title: 'Connection',
-                      trailing: const Icon(Icons.chevron_right, size: 20),
-                      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ConnectionScreen())),
-                    ),
+                  if (cloud) ...[
                     const AppCardDivider(),
                     SettingsTile(
                       icon: Icons.share_outlined,
@@ -106,7 +103,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SharesScreen())),
                     ),
                   ],
-                  const AppCardDivider(),
+                ],
+              ),
+            ),
+            const SizedBox(height: DeskconnSpacing.lg),
+            const SectionHeader(title: 'SETTINGS'),
+            AppCard(
+              child: Column(
+                children: [
+                  if (cloud) ...[
+                    SettingsTile(
+                      icon: Icons.settings_ethernet,
+                      title: 'Connection',
+                      trailing: const Icon(Icons.chevron_right, size: 20),
+                      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ConnectionScreen())),
+                    ),
+                    const AppCardDivider(),
+                  ],
                   SettingsTile(
                     icon: Icons.brightness_6_outlined,
                     title: 'Theme',
@@ -129,11 +142,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
             ),
             const SizedBox(height: DeskconnSpacing.lg),
-            // On its own, away from the other settings, so it is not tapped by accident.
+            // On its own, away from the other cards, so it is not tapped by accident.
             AppCard(
               child: SettingsTile(
                 icon: Icons.logout,
-                title: 'Logout',
+                title: 'Log out',
                 destructive: true,
                 onTap: () => _logout(context),
               ),

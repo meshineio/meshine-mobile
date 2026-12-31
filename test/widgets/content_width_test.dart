@@ -1,6 +1,6 @@
 import 'package:deskconn_mobile_app/providers/session_provider.dart';
 import 'package:deskconn_mobile_app/providers/theme_provider.dart';
-import 'package:deskconn_mobile_app/screens/settings_screen.dart';
+import 'package:deskconn_mobile_app/screens/more_screen.dart';
 import 'package:deskconn_mobile_app/theme/app_theme.dart';
 import 'package:deskconn_mobile_app/widgets/app_card.dart';
 import 'package:deskconn_mobile_app/widgets/content_width.dart';
@@ -9,7 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-Future<void> _pumpSettings(WidgetTester tester, Size size) async {
+Future<void> _pumpMore(WidgetTester tester, Size size) async {
   SharedPreferences.setMockInitialValues({});
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -20,23 +20,23 @@ Future<void> _pumpSettings(WidgetTester tester, Size size) async {
         ChangeNotifierProvider(create: (_) => SessionProvider()),
         ChangeNotifierProvider(create: (_) => ThemeProvider()),
       ],
-      child: MaterialApp(theme: DeskconnTheme.light(), home: const SettingsScreen()),
+      child: MaterialApp(theme: DeskconnTheme.light(), home: const MoreScreen()),
     ),
   );
   await tester.pump();
 }
 
 void main() {
-  testWidgets('on a tablet, Settings keeps its cards at the list width, centred', (tester) async {
-    await _pumpSettings(tester, const Size(1280, 800));
+  testWidgets('on a tablet, More keeps its cards at the list width, centred', (tester) async {
+    await _pumpMore(tester, const Size(1280, 800));
 
     final card = tester.getRect(find.byType(AppCard).first);
     expect(card.width, lessThanOrEqualTo(ContentWidth.list));
     expect(card.center.dx, closeTo(640, 1));
   });
 
-  testWidgets('on a phone, Settings uses the full width', (tester) async {
-    await _pumpSettings(tester, const Size(400, 800));
+  testWidgets('on a phone, More uses the full width', (tester) async {
+    await _pumpMore(tester, const Size(400, 800));
 
     final card = tester.getRect(find.byType(AppCard).first);
     expect(card.width, greaterThan(400 - 2 * 24));

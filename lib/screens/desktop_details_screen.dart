@@ -28,7 +28,7 @@ import 'package:deskconn_mobile_app/theme/overlay.dart';
 import 'package:deskconn_mobile_app/theme/page_transitions.dart';
 import 'package:deskconn_mobile_app/theme/type_scale.dart';
 import 'package:deskconn_mobile_app/core/device/device_identity.dart';
-import 'package:deskconn_mobile_app/screens/settings_screen.dart';
+import 'package:deskconn_mobile_app/screens/more_screen.dart';
 import 'package:deskconn_mobile_app/widgets/desktop_nav_bar.dart';
 import 'package:deskconn_mobile_app/widgets/recents_view.dart';
 import 'package:app_engine/app_engine.dart';
@@ -212,7 +212,7 @@ class _MachinePagerState extends State<MachinePager> {
                   ),
               ],
             ),
-            const SettingsScreen(),
+            const MoreScreen(),
           ],
         ),
       ),
@@ -775,7 +775,7 @@ class _DesktopDetailsScreenState extends State<DesktopDetailsScreen>
       openSettings();
       return;
     }
-    Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsScreen()));
+    Navigator.push(context, MaterialPageRoute(builder: (_) => const MoreScreen()));
   }
 
   Widget _overlayNavBar(BuildContext routeContext, {required VoidCallback onApps}) {

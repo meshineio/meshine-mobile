@@ -3,7 +3,7 @@ import 'package:deskconn_mobile_app/core/wamp/machine_switcher.dart';
 import 'package:deskconn_mobile_app/providers/session_provider.dart';
 import 'package:deskconn_mobile_app/providers/theme_provider.dart';
 import 'package:deskconn_mobile_app/screens/desktop_list_screen.dart';
-import 'package:deskconn_mobile_app/screens/settings_screen.dart';
+import 'package:deskconn_mobile_app/screens/more_screen.dart';
 import 'package:deskconn_mobile_app/theme/app_theme.dart';
 import 'package:deskconn_mobile_app/theme/colors.dart';
 import 'package:deskconn_mobile_app/widgets/desktop_nav_bar.dart';
@@ -48,37 +48,37 @@ void main() {
     expect(find.text('Connected desktops will appear here'), findsOneWidget);
   });
 
-  testWidgets('the home screen has the Machines, Apps and Settings tabs', (tester) async {
+  testWidgets('the home screen has the Machines, Apps and More tabs', (tester) async {
     await pumpHome(tester);
 
     expect(find.byType(DesktopNavBar), findsOneWidget);
-    for (final tab in ['Apps', 'Settings']) {
+    for (final tab in ['Apps', 'More']) {
       expect(find.descendant(of: find.byType(DesktopNavBar), matching: find.text(tab)), findsOneWidget);
     }
   });
 
-  testWidgets('the Settings tab opens Settings inside the tabs, keeping the bar', (tester) async {
+  testWidgets('the More tab opens More inside the tabs, keeping the bar', (tester) async {
     await pumpHome(tester);
-    expect(find.byType(SettingsScreen), findsNothing);
+    expect(find.byType(MoreScreen), findsNothing);
 
-    await tester.tap(find.descendant(of: find.byType(DesktopNavBar), matching: find.text('Settings')));
+    await tester.tap(find.descendant(of: find.byType(DesktopNavBar), matching: find.text('More')));
     await tester.pumpAndSettle();
 
-    expect(find.byType(SettingsScreen), findsOneWidget);
+    expect(find.byType(MoreScreen), findsOneWidget);
     final bar = tester.widget<DesktopNavBar>(find.byType(DesktopNavBar));
     expect(bar.settingsSelected, isTrue);
     expect(bar.machinesSelected, isFalse);
   });
 
-  testWidgets('back from Settings returns to the machines', (tester) async {
+  testWidgets('back from More returns to the machines', (tester) async {
     await pumpHome(tester);
-    await tester.tap(find.descendant(of: find.byType(DesktopNavBar), matching: find.text('Settings')));
+    await tester.tap(find.descendant(of: find.byType(DesktopNavBar), matching: find.text('More')));
     await tester.pumpAndSettle();
 
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
 
-    expect(find.byType(SettingsScreen), findsNothing);
+    expect(find.byType(MoreScreen), findsNothing);
     expect(tester.widget<DesktopNavBar>(find.byType(DesktopNavBar)).machinesSelected, isTrue);
   });
 
@@ -95,7 +95,7 @@ void main() {
 
       await pumpHome(tester, theme: theme);
       final onMachines = barColor();
-      await tester.tap(find.descendant(of: find.byType(DesktopNavBar), matching: find.text('Settings')));
+      await tester.tap(find.descendant(of: find.byType(DesktopNavBar), matching: find.text('More')));
       await tester.pumpAndSettle();
 
       expect(barColor(), onMachines);
@@ -160,7 +160,7 @@ void main() {
     );
     await tester.pump();
 
-    for (final tab in ['Machines', 'Apps', 'Settings']) {
+    for (final tab in ['Machines', 'Apps', 'More']) {
       await tester.tap(find.descendant(of: find.byType(DesktopNavBar), matching: find.text(tab)));
     }
     expect(taps, ['machines', 'apps', 'settings']);

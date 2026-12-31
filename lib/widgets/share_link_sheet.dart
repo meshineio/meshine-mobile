@@ -292,9 +292,9 @@ class _ShareLinkSheetState extends State<ShareLinkSheet> {
       const SizedBox(height: DeskconnSpacing.md),
       Text(
         _who == _Who.people
-            ? 'Send this link to them. Stop sharing in Settings → Shares.'
+            ? 'Send this link to them. Stop sharing in More → Shares.'
             : 'Copy the link now: it holds the key, and isn’t shown again. '
-                  'Stop sharing in Settings → Shares.',
+                  'Stop sharing in More → Shares.',
         style: TextStyle(color: muted),
       ),
       const SizedBox(height: DeskconnSpacing.lg),
