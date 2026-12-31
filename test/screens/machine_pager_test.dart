@@ -1,4 +1,5 @@
 import 'package:deskconn_mobile_app/core/background/open_target.dart';
+import 'package:deskconn_mobile_app/core/wamp/desktop_connection_manager.dart';
 import 'package:deskconn_mobile_app/core/wamp/last_used_realm_store.dart';
 import 'package:deskconn_mobile_app/core/window_manager/desktop_window.dart';
 import 'package:deskconn_mobile_app/providers/session_provider.dart';
@@ -57,6 +58,11 @@ Finder _visible(String name) => find.text('page $name').hitTestable();
 Finder _chip(String name) => find.textContaining(RegExp('^$name '), findRichText: true);
 
 void main() {
+  setUpAll(() async {
+    DesktopConnectionManager();
+    await pumpEventQueue();
+  });
+
   testWidgets('remembers the initial desktop without a new connection or swipe', (tester) async {
     await _Harness().pump(tester, realm: 'r2');
     expect(await LastUsedRealmStore.get(), 'r2');

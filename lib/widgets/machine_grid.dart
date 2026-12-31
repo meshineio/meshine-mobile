@@ -11,6 +11,7 @@ import 'package:deskconn_mobile_app/core/responsive.dart';
 import 'package:deskconn_mobile_app/core/wallpaper/wallpaper_cache.dart';
 import 'package:deskconn_mobile_app/core/wallpaper/wallpaper_gradients.dart';
 import 'package:deskconn_mobile_app/core/wamp/desktop_connection_manager.dart';
+import 'package:deskconn_mobile_app/core/wamp/machine_disconnect.dart';
 import 'package:deskconn_mobile_app/providers/session_provider.dart';
 import 'package:deskconn_mobile_app/screens/desktop_details_screen.dart';
 import 'package:deskconn_mobile_app/theme/colors.dart';
@@ -40,8 +41,10 @@ class MachineGrid extends StatefulWidget {
 class _MachineGridState extends State<MachineGrid> {
   Future<void> _showMachineActions(BuildContext context, Map<String, dynamic> desktop) async {
     final name = desktop['name'] as String? ?? 'this machine';
+    final realm = desktop['realm']?.toString() ?? '';
     final isOwner = desktop['role'] == null || desktop['role'] == 'owner';
-    if (!isOwner) return;
+    final canDisconnect = _statusFor(realm) != _RowStatus.offline;
+    if (!isOwner && !canDisconnect) return;
     final action = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
@@ -49,15 +52,29 @@ class _MachineGridState extends State<MachineGrid> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            ListTile(
-              leading: Icon(Icons.delete_outline, color: Theme.of(context).colorScheme.error),
-              title: Text('Delete machine', style: TextStyle(color: Theme.of(context).colorScheme.error)),
-              onTap: () => Navigator.pop(context, 'delete'),
-            ),
+            if (canDisconnect)
+              ListTile(
+                leading: const Icon(Icons.link_off),
+                title: const Text('Disconnect'),
+                onTap: () => Navigator.pop(context, 'disconnect'),
+              ),
+            if (isOwner)
+              ListTile(
+                leading: Icon(Icons.delete_outline, color: Theme.of(context).colorScheme.error),
+                title: Text('Delete machine', style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                onTap: () => Navigator.pop(context, 'delete'),
+              ),
           ],
         ),
       ),
     );
+    if (action == 'disconnect') {
+      _supersede(realm);
+      _connectingRealms.remove(realm);
+      await disconnectMachine(realm);
+      if (mounted) setState(() {});
+      return;
+    }
     if (action != 'delete' || !context.mounted) return;
     final confirmed = await showDialog<bool>(
       context: context,
@@ -123,6 +140,7 @@ class _MachineGridState extends State<MachineGrid> {
 
   _RowStatus _statusFor(String realm) {
     if (!ConnectivityService().hasConnection) return _RowStatus.offline;
+    if (DesktopConnectionManager().isDisconnectedByUser(realm)) return _RowStatus.offline;
     if (DesktopConnectionManager().reconnectingRealms.value.contains(realm) || _connectingRealms.contains(realm)) {
       return _RowStatus.connecting;
     }
@@ -197,7 +215,7 @@ class _MachineGridState extends State<MachineGrid> {
     try {
       await DesktopConnectionManager.checkAgentOnline(connection.session, const Duration(seconds: 5));
     } catch (_) {
-      await DesktopConnectionManager().release(realm);
+      await DesktopConnectionManager().releaseConnection(realm, connection);
       if (mounted) setState(() {});
     }
   }
@@ -222,37 +240,58 @@ class _MachineGridState extends State<MachineGrid> {
     }
   }
 
-  Future<bool> _ensureConnected(String realm) async {
-    final cached = DesktopConnectionManager().get(realm);
-    if (cached != null && cached.isAgentOnline) return true;
+  /// The latest attempt to connect each machine, or the disconnect after it: earlier ones no
+  /// longer matter.
+  final Map<String, int> _attempts = {};
 
+  /// The attempts that open their machine once connected.
+  final Map<String, int> _opening = {};
+
+  int _startAttempt(String realm) {
+    DesktopConnectionManager().allowReconnect(realm);
     if (mounted) setState(() => _connectingRealms.add(realm));
-    const webRtcEnabled = defaultWebRtcEnabled;
-    final success = await _connect(realm, webRtcEnabled);
-    if (mounted) setState(() => _connectingRealms.remove(realm));
-    return success;
+    return _supersede(realm);
+  }
+
+  int _supersede(String realm) => _attempts[realm] = (_attempts[realm] ?? 0) + 1;
+
+  /// Whether [attempt] is still the latest, whose result counts.
+  bool _endAttempt(String realm, int attempt) {
+    if (!mounted || _attempts[realm] != attempt) return false;
+    setState(() => _connectingRealms.remove(realm));
+    return true;
+  }
+
+  /// Null when the user tapped or disconnected it again meanwhile.
+  Future<bool?> _ensureConnected(String realm) async {
+    final attempt = _opening[realm] = _startAttempt(realm);
+    final cached = DesktopConnectionManager().get(realm);
+    final success = (cached != null && cached.isAgentOnline) || await _connect(realm, defaultWebRtcEnabled);
+    if (_opening[realm] == attempt) _opening.remove(realm);
+    return _endAttempt(realm, attempt) ? success : null;
   }
 
   Future<void> _openDesktop(BuildContext context, Map<String, dynamic> desktop) async {
     final realm = desktop['realm']?.toString();
     if (realm == null) return;
 
-    if (realm == widget.currentRealm) {
-      Navigator.of(context).pop();
-      return;
+    final current = realm == widget.currentRealm;
+    final opening = _opening[realm];
+    if (!current && opening != null && opening == _attempts[realm]) return;
+    if (!current || DesktopConnectionManager().isDisconnectedByUser(realm)) {
+      final connected = await _ensureConnected(realm);
+      if (connected == null || !context.mounted) return;
+      if (!connected) {
+        final retried = await _showConnectionDialog(context, desktop);
+        if (!retried || !context.mounted) return;
+      }
     }
 
-    final connected = await _ensureConnected(realm);
     if (!context.mounted) return;
-
-    if (connected) {
+    if (!current) {
       await _enterDesktop(context, desktop);
-      return;
-    }
-
-    final retried = await _showConnectionDialog(context, desktop);
-    if (retried && context.mounted) {
-      await _enterDesktop(context, desktop);
+    } else if (ModalRoute.of(context)?.isCurrent ?? false) {
+      Navigator.of(context).pop();
     }
   }
 
@@ -298,12 +337,10 @@ class _MachineGridState extends State<MachineGrid> {
   }
 
   Future<bool> _forceReconnect(String realm, bool webRtcEnabled) async {
-    if (mounted) setState(() => _connectingRealms.add(realm));
-    await DesktopConnectionManager().release(realm);
+    final attempt = _startAttempt(realm);
+    await DesktopConnectionManager().releaseAndAbandon(realm);
     final success = await _connect(realm, webRtcEnabled);
-    if (mounted) setState(() => _connectingRealms.remove(realm));
-
-    if (!mounted) return success;
+    if (!_endAttempt(realm, attempt) || !mounted) return false;
     if (!success) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not connect to desktop.')));
     }

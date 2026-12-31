@@ -299,17 +299,21 @@ class PortForwardController extends ChangeNotifier {
   Future<void> stop(PortForwardRule rule) async {
     final forward = _forwards.remove(rule.id);
     final reverse = _reverses.remove(rule.id);
-    await forward?.stop();
-    await reverse?.stop();
-    rule.connections = 0;
-    if (rule.status != PortForwardStatus.failed) rule.status = PortForwardStatus.stopped;
-    notifyListeners();
+    try {
+      await forward?.stop();
+      await reverse?.stop();
+    } finally {
+      rule.connections = 0;
+      if (rule.status != PortForwardStatus.failed) rule.status = PortForwardStatus.stopped;
+      notifyListeners();
+    }
   }
 
   Future<void> stopAll() async {
-    for (final rule in _rules.toList()) {
-      await stop(rule);
-    }
+    await Future.wait([
+      for (final rule in _rules.toList())
+        stop(rule).catchError((Object e) => debugPrint('[PortForward] could not stop a forward cleanly: $e')),
+    ]);
   }
 
   Future<Session> _session(DesktopSessionLaunchConfig config) async {

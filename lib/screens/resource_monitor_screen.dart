@@ -181,7 +181,11 @@ class _ResourceMonitorViewState extends State<ResourceMonitorView> with SingleTi
     _reconnecting = true;
     if (mounted) setState(() => _actionError = 'Reconnecting…');
     try {
-      final connection = await DesktopConnectionManager().reacquire(
+      final manager = DesktopConnectionManager();
+      // Another screen may have connected again already, or be about to.
+      final stale = manager.peek(widget.config.realm)?.session == _controller?.session;
+      final connect = stale ? manager.reacquire : manager.acquire;
+      final connection = await connect(
         realm: widget.config.realm,
         authId: widget.config.authId,
         privateKey: widget.config.privateKey,

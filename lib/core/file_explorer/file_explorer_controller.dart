@@ -9,6 +9,7 @@ import 'package:deskconn_mobile_app/core/wamp/core_client.dart';
 import 'package:deskconn_mobile_app/core/wamp/core_webrtc.dart' as web_rtc;
 import 'package:deskconn_mobile_app/core/constants.dart';
 import 'package:deskconn_mobile_app/core/terminal/terminal_encryption.dart';
+import 'package:deskconn_mobile_app/core/wamp/desktop_connection_manager.dart';
 import 'package:deskconn_mobile_app/core/wamp/session_encryption.dart';
 import 'package:deskconn_mobile_app/core/wamp/file_stream_service.dart';
 import 'models.dart';
@@ -232,8 +233,45 @@ class FileExplorerController {
 
   /// Uploads a file into [remoteDir]. Once [cancelled] is set it stops, with TransferCancelled,
   /// and deletes what it wrote: the desktop creates the file at its full size before any of it
-  /// arrives.
+  /// arrives. The user disconnecting the desktop cancels it too, unless [stopOnDisconnect] is false.
   Future<void> upload(
+    String localFilePath,
+    String remoteDir, {
+    String? name,
+    int? mode,
+    void Function(int sent, int total)? onProgress,
+    bool Function()? cancelled,
+    bool stopOnDisconnect = true,
+  }) async {
+    bool disconnected() => stopOnDisconnect && DesktopConnectionManager().isDisconnectedByUser(realm);
+    // Before it starts, which empties a file of the same name.
+    if (disconnected()) throw const MachineDisconnected();
+    final done = Completer<void>();
+    final running = _uploads.putIfAbsent(realm, () => {})..add(done.future);
+    try {
+      await _upload(
+        localFilePath,
+        remoteDir,
+        name: name,
+        mode: mode,
+        onProgress: onProgress,
+        cancelled: () => (cancelled?.call() ?? false) || disconnected(),
+      );
+    } catch (_) {
+      if (disconnected()) throw const TransferCancelled();
+      rethrow;
+    } finally {
+      running.remove(done.future);
+      done.complete();
+    }
+  }
+
+  static final Map<String, Set<Future<void>>> _uploads = {};
+
+  /// Completes once the uploads to [realm] have ended and cleaned up.
+  static Future<void> uploadsEnded(String realm) => Future.wait([...?_uploads[realm]]);
+
+  Future<void> _upload(
     String localFilePath,
     String remoteDir, {
     String? name,

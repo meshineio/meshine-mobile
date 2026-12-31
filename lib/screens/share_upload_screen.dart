@@ -93,6 +93,7 @@ class _ShareUploadScreenState extends State<ShareUploadScreen> {
       throw Exception('Missing credentials');
     }
     const webRtcEnabled = defaultWebRtcEnabled;
+    DesktopConnectionManager().allowReconnect(realm);
     final existing = DesktopConnectionManager().get(realm);
     return existing ??
         await DesktopConnectionManager().acquire(

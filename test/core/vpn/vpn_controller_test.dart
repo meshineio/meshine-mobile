@@ -129,6 +129,7 @@ void main() {
     expect(vpn.status, VpnStatus.disconnected);
     expect(vpn.error, isNull);
     expect(platform.calls, isNot(contains('start')));
+    expect(link.releases, 1);
   });
 
   test('the system revoking the VPN disconnects it', () async {

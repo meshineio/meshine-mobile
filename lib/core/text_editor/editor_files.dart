@@ -126,7 +126,7 @@ class EditorFiles {
     final file = File('${tempDir.path}/$name');
     try {
       await file.writeAsString(content);
-      await _run((explorer) => explorer.upload(file.path, dir));
+      await _run((explorer) => explorer.upload(file.path, dir, stopOnDisconnect: false));
     } finally {
       await tempDir.delete(recursive: true).catchError((Object _) => tempDir);
     }
