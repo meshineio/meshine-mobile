@@ -956,7 +956,8 @@ class _TerminalPaneState extends State<TerminalPane> with WidgetsBindingObserver
                     autofocus: _autofocus,
                     deleteDetection: defaultTargetPlatform == TargetPlatform.iOS,
                     keyboardType: TextInputType.text,
-                    textStyle: TerminalStyle(fontSize: _fontSize, fontFamily: _fontFamily),
+                    // Ghostty scales the natural line height. Match the previous 1.2 em rows in JetBrains Mono.
+                    textStyle: TerminalStyle(fontSize: _fontSize, fontFamily: _fontFamily, height: 0.92),
                     padding: padding,
                     autoResize: autoResize,
                   ),
