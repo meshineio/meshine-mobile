@@ -1164,6 +1164,9 @@ class _TerminalPaneState extends State<TerminalPane> with WidgetsBindingObserver
     _keyboardWasOpenOnDown = _viewKey.currentState?.hasInputConnection ?? false;
     final selected = _selectionGeometry;
     _pendingLink = selected == null ? _linkAt(event.position) : null;
+    // Keep link taps local without suppressing scroll reports for swipes that start on a link.
+    final inputs = _pendingLink == null ? const PointerInputs({PointerInput.tap}) : const PointerInputs.none();
+    if (_xtermController.pointerInput != inputs) _xtermController.setPointerInputs(inputs);
     _dismissesSelection =
         selected != null &&
         _touches.length == 1 &&
