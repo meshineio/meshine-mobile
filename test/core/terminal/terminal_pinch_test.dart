@@ -260,6 +260,9 @@ void main() {
     });
     addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(launcher, null));
     final controller = await pump(tester, 'touch.link');
+    controller.terminal.write('\x1b[?1000h\x1b[?1006h');
+    final sent = <String>[];
+    controller.terminal.onOutput = sent.add;
     final state = tester.state<TerminalViewState>(find.byType(TerminalView));
     controller.terminal.write('https://example.com/${'a' * 6000}');
     await tester.pumpAndSettle();
@@ -270,7 +273,19 @@ void main() {
     await tester.tap(find.byType(TerminalView));
     await tester.pumpAndSettle();
     expect(opened.single, startsWith('https://example.com/'));
+    expect(sent, isEmpty);
     expect(state.hasInputConnection, isFalse);
+
+    await tester.drag(find.byType(TerminalView), const Offset(0, -100));
+    await tester.pumpAndSettle();
+    expect(sent, isNotEmpty);
+
+    controller.terminal.write('plain text\r\n' * 100);
+    await tester.pumpAndSettle();
+    sent.clear();
+    await tester.tap(find.byType(TerminalView));
+    await tester.pumpAndSettle();
+    expect(sent, hasLength(2));
     await tester.pumpWidget(const SizedBox());
   });
 
