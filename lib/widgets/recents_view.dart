@@ -14,117 +14,65 @@ class RecentApp {
   const RecentApp({required this.id, required this.title, required this.icon, required this.iconColor, this.snapshot});
 }
 
-/// Pixel-style recents: a horizontal carousel of app snapshots, oldest on the
-/// left and the most recent centred. Tap a card to open it, fling it up to close.
-class RecentsView extends StatefulWidget {
+/// The running apps on the desktop, above the launcher: a row of previews in the order given, the most
+/// recently used on the left. Tap a preview to resume its app, swipe it up to close it.
+class RecentsStrip extends StatelessWidget {
+  static const double _titleHeight = 28;
+
+  /// A preview's width on a screen [screenWidth] wide: two across with a third peeking, so the row
+  /// reads as one that scrolls; no wider than a phone's on a tablet.
+  static double cardWidth(double screenWidth) => (screenWidth * 0.44).clamp(120.0, 220.0);
+
+  /// Taller than wide, showing the top of the app: its header and first lines.
+  static double cardHeight(double screenWidth) => cardWidth(screenWidth) * 1.3;
+
+  /// The strip's height on a screen [screenWidth] wide, which the desktop keeps free above the
+  /// launcher so the launcher never moves.
+  static double heightFor(double screenWidth) => _titleHeight + cardHeight(screenWidth);
+
   final List<RecentApp> apps;
   final ValueChanged<String> onOpen;
   final ValueChanged<String> onClose;
 
-  const RecentsView({super.key, required this.apps, required this.onOpen, required this.onClose});
-
-  @override
-  State<RecentsView> createState() => _RecentsViewState();
-}
-
-class _RecentsViewState extends State<RecentsView> {
-  static const _viewportFraction = 0.72;
-  static const _tapAfterScrollWindow = Duration(milliseconds: 400);
-
-  DateTime? _lastScrollActivity;
-
-  late final PageController _controller = PageController(
-    viewportFraction: _viewportFraction,
-    initialPage: widget.apps.isEmpty ? 0 : widget.apps.length - 1,
-  );
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  double _pageOffset(int index) {
-    if (!_controller.hasClients || !_controller.position.haveDimensions) {
-      return (_controller.initialPage - index).toDouble();
-    }
-    return (_controller.page ?? 0) - index;
-  }
-
-  void _handlePageTap(double dx, double width) {
-    final last = _lastScrollActivity;
-    final scrolling = last != null && DateTime.now().difference(last) < _tapAfterScrollWindow;
-    if (!scrolling || !_controller.hasClients || widget.apps.isEmpty) {
-      Navigator.maybePop(context);
-      return;
-    }
-    final page = _controller.page ?? _controller.initialPage.toDouble();
-    final index = (page + (dx - width / 2) / (width * _viewportFraction)).round().clamp(0, widget.apps.length - 1);
-    widget.onOpen(widget.apps[index].id);
-  }
+  const RecentsStrip({super.key, required this.apps, required this.onOpen, required this.onClose});
 
   @override
   Widget build(BuildContext context) {
-    final apps = widget.apps;
-    final screen = MediaQuery.sizeOf(context);
+    final screenWidth = MediaQuery.sizeOf(context).width;
 
-    // A tap anywhere outside a card or the home button behaves like back.
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () => Navigator.maybePop(context),
-      child: Material(
-        type: MaterialType.transparency,
-        child: SafeArea(
-          child: apps.isEmpty
-              ? Center(
-                  child: Text(
-                    'No recent apps',
-                    style: DeskconnText.subtitle.copyWith(color: DeskconnOverlay.foregroundMuted),
-                  ),
-                )
-              : Column(
-                  children: [
-                    Expanded(
-                      child: LayoutBuilder(
-                        builder: (context, constraints) => GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTapUp: (details) => _handlePageTap(details.localPosition.dx, constraints.maxWidth),
-                          child: NotificationListener<ScrollNotification>(
-                            onNotification: (_) {
-                              _lastScrollActivity = DateTime.now();
-                              return false;
-                            },
-                            child: PageView.builder(
-                              controller: _controller,
-                              itemCount: apps.length,
-                              itemBuilder: (context, index) {
-                                final app = apps[index];
-                                return AnimatedBuilder(
-                                  animation: _controller,
-                                  builder: (context, child) {
-                                    final distance = _pageOffset(index).abs().clamp(0.0, 1.0);
-                                    return Transform.scale(scale: 1 - distance * 0.03, child: child);
-                                  },
-                                  child: Dismissible(
-                                    key: ValueKey(app.id),
-                                    direction: DismissDirection.up,
-                                    onDismissed: (_) => widget.onClose(app.id),
-                                    child: _RecentCard(
-                                      app: app,
-                                      aspectRatio: screen.width / screen.height,
-                                      onTap: () => widget.onOpen(app.id),
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-        ),
+    // On a short screen, such as a phone on its side, the room above the launcher can be less than
+    // the strip wants: the previews shrink to fit, keeping their shape, rather than overflow.
+    return LayoutBuilder(
+      builder: (context, box) {
+        final stripHeight = heightFor(screenWidth).clamp(0.0, box.maxHeight);
+        final height = (stripHeight - _titleHeight).clamp(0.0, cardHeight(screenWidth));
+        // Too small to show anything useful: Apps, the launcher's dots and Back still reach the apps.
+        if (height < _minCardHeight) return const SizedBox.shrink();
+        final width = height / cardHeight(screenWidth) * cardWidth(screenWidth);
+        return _strip(width, height, stripHeight);
+      },
+    );
+  }
+
+  static const double _minCardHeight = 48;
+
+  Widget _strip(double width, double height, double stripHeight) {
+    return SizedBox(
+      height: stripHeight,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        itemCount: apps.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 12),
+        itemBuilder: (context, i) {
+          final app = apps[i];
+          return Dismissible(
+            key: ValueKey(app.id),
+            direction: DismissDirection.up,
+            onDismissed: (_) => onClose(app.id),
+            child: _RecentCard(app: app, width: width, height: height, onTap: () => onOpen(app.id)),
+          );
+        },
       ),
     );
   }
@@ -132,60 +80,68 @@ class _RecentsViewState extends State<RecentsView> {
 
 class _RecentCard extends StatelessWidget {
   final RecentApp app;
-  final double aspectRatio;
+  final double width;
+  final double height;
   final VoidCallback onTap;
 
-  const _RecentCard({required this.app, required this.aspectRatio, required this.onTap});
+  const _RecentCard({required this.app, required this.width, required this.height, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
     final snapshot = app.snapshot;
 
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 16),
-        child: Column(
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Container(
-                  width: 24,
-                  height: 24,
-                  decoration: BoxDecoration(color: app.iconColor, borderRadius: BorderRadius.circular(7)),
-                  child: Icon(app.icon, size: 16, color: DeskconnOverlay.foreground),
-                ),
-                const SizedBox(width: 8),
-                Flexible(
-                  child: Text(
-                    app.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: DeskconnText.bodyStrong.copyWith(color: DeskconnOverlay.foreground),
+    return Semantics(
+      button: true,
+      label: 'Resume ${app.title}',
+      excludeSemantics: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: SizedBox(
+          width: width,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.end,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 20,
+                    height: 20,
+                    decoration: BoxDecoration(color: app.iconColor, borderRadius: BorderRadius.circular(6)),
+                    child: Icon(app.icon, size: 13, color: DeskconnOverlay.foreground),
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Expanded(
-              child: Center(
-                child: AspectRatio(
-                  aspectRatio: aspectRatio,
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(24),
-                    child: snapshot != null
-                        ? RawImage(image: snapshot, fit: BoxFit.cover, alignment: Alignment.topCenter)
-                        : ColoredBox(
-                            color: Theme.of(context).colorScheme.surface,
-                            child: Center(child: Icon(app.icon, size: 56, color: app.iconColor)),
-                          ),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      app.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: DeskconnText.labelStrong.copyWith(
+                        color: DeskconnOverlay.foreground,
+                        shadows: [Shadow(color: DeskconnOverlay.textShadow, blurRadius: 6)],
+                      ),
+                    ),
                   ),
-                ),
+                ],
               ),
-            ),
-          ],
+              const SizedBox(height: 8),
+              Container(
+                width: width,
+                height: height,
+                clipBehavior: Clip.antiAlias,
+                decoration: BoxDecoration(
+                  color: DeskconnOverlay.surface,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: DeskconnOverlay.outline),
+                  boxShadow: [BoxShadow(color: DeskconnOverlay.shadow, blurRadius: 12, offset: const Offset(0, 4))],
+                ),
+                child: snapshot != null
+                    ? RawImage(image: snapshot, fit: BoxFit.cover, alignment: Alignment.topCenter)
+                    : Center(child: Icon(app.icon, size: 40, color: app.iconColor)),
+              ),
+            ],
+          ),
         ),
       ),
     );

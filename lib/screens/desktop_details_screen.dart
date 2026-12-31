@@ -24,9 +24,7 @@ import 'package:deskconn_mobile_app/screens/port_forward_screen.dart';
 import 'package:deskconn_mobile_app/screens/text_editor_screen.dart';
 import 'package:deskconn_mobile_app/screens/resource_monitor_screen.dart';
 import 'package:deskconn_mobile_app/theme/colors.dart';
-import 'package:deskconn_mobile_app/theme/motion.dart';
 import 'package:deskconn_mobile_app/theme/overlay.dart';
-import 'package:deskconn_mobile_app/theme/page_transitions.dart';
 import 'package:deskconn_mobile_app/theme/type_scale.dart';
 import 'package:deskconn_mobile_app/core/device/device_identity.dart';
 import 'package:deskconn_mobile_app/screens/more_screen.dart';
@@ -254,6 +252,9 @@ class _DesktopDetailsScreenState extends State<DesktopDetailsScreen>
   final Map<String, GlobalKey<NavigatorState>> _appNavigators = {};
   final Map<String, GlobalKey> _appSnapshotKeys = {};
   final Map<String, ui.Image> _appSnapshots = {};
+
+  /// The app the Apps button left for the desktop, which Apps or Back resumes while it still runs.
+  String? _previousApp;
   List<String> _launcherOrder = [];
   List<ManifestAppEntry> _manifestApps = [];
   Map<String, bool> _capabilities = const {};
@@ -299,7 +300,7 @@ class _DesktopDetailsScreenState extends State<DesktopDetailsScreen>
     WidgetsBinding.instance.addObserver(this);
     final handle = widget.handle;
     if (handle != null) {
-      handle.openRecents = () => _openRecents(context);
+      handle.openRecents = _onAppsTap;
       handle.openMachines = _openMachines;
       handle.retryConnection = _retryConnectionManually;
       _windowManager.addListener(_syncHandle);
@@ -686,6 +687,7 @@ class _DesktopDetailsScreenState extends State<DesktopDetailsScreen>
   }
 
   void _showMobileApp(String id) {
+    _previousApp = null;
     FocusManager.instance.primaryFocus?.unfocus();
     final current = _activeMobileApp;
     if (current != null && current.id != id) _captureSnapshot(current.id);
@@ -724,6 +726,7 @@ class _DesktopDetailsScreenState extends State<DesktopDetailsScreen>
 
   Map<String, Widget> _launcherTiles(BuildContext context, {required bool enabled, required bool onWallpaper}) {
     final palette = DeskconnPalette.of(context);
+    final running = _runningTiles;
     void launch(VoidCallback open) => open();
     final realm = _realm;
     // Manifest apps' own icons load from the desktop over its session.
@@ -731,6 +734,7 @@ class _DesktopDetailsScreenState extends State<DesktopDetailsScreen>
 
     return {
       'files': LauncherTile(
+        running: running.contains('files'),
         icon: Icons.folder_open,
         badgeColor: palette.osKubuntu,
         title: "Files",
@@ -739,6 +743,7 @@ class _DesktopDetailsScreenState extends State<DesktopDetailsScreen>
         onTap: () => launch(() => _openFileExplorer(context)),
       ),
       'terminal': LauncherTile(
+        running: running.contains('terminal'),
         icon: Icons.terminal,
         badgeColor: palette.osDebian,
         title: "Terminal",
@@ -747,6 +752,7 @@ class _DesktopDetailsScreenState extends State<DesktopDetailsScreen>
         onTap: () => launch(() => _openTerminal(context)),
       ),
       'editor': LauncherTile(
+        running: running.contains('editor'),
         icon: Icons.edit_note,
         badgeColor: palette.osWindows,
         title: "Text Editor",
@@ -755,6 +761,7 @@ class _DesktopDetailsScreenState extends State<DesktopDetailsScreen>
         onTap: () => launch(() => _openTextEditor(context)),
       ),
       'monitor': LauncherTile(
+        running: running.contains('monitor'),
         icon: Icons.speed_outlined,
         badgeColor: palette.osUbuntu,
         title: "Resource Monitor",
@@ -763,6 +770,7 @@ class _DesktopDetailsScreenState extends State<DesktopDetailsScreen>
         onTap: () => launch(() => _openResourceMonitor(context)),
       ),
       'network': LauncherTile(
+        running: running.contains('network'),
         icon: Icons.lan_outlined,
         badgeColor: palette.osXubuntu,
         title: "Network",
@@ -772,6 +780,7 @@ class _DesktopDetailsScreenState extends State<DesktopDetailsScreen>
       ),
       for (final app in _manifestApps)
         'manifest:${app.id}': LauncherTile(
+          running: running.contains('manifest:${app.id}'),
           icon: Icons.widgets_outlined,
           image: app.icon,
           loadImage: session == null ? null : manifestFileLoader(session, realm: realm!, appId: app.id),
@@ -797,76 +806,48 @@ class _DesktopDetailsScreenState extends State<DesktopDetailsScreen>
     Navigator.push(context, MaterialPageRoute(builder: (_) => const MoreScreen()));
   }
 
-  Widget _overlayNavBar(BuildContext routeContext, {required VoidCallback onApps}) {
-    return DesktopNavBar(
-      onMachineTap: () {
-        Navigator.pop(routeContext);
-        unawaited(_openMachines());
-      },
-      onWindowsTap: onApps,
-      onSettingsTap: () {
-        Navigator.pop(routeContext);
-        _openSettings(context);
-      },
-    );
+  /// The app Apps or Back would resume from the desktop, if it still runs.
+  String? get _resumableApp {
+    final id = _previousApp;
+    return id != null && _appNavigators.containsKey(id) ? id : null;
   }
 
-  void _openRecents(BuildContext context) {
+  /// Apps in an app shows the desktop with the running apps; Apps again resumes that app.
+  void _onAppsTap() {
     final active = _activeMobileApp;
-    if (active != null) _captureSnapshot(active.id);
-
-    Navigator.of(context).push(
-      PageRouteBuilder<void>(
-        opaque: false,
-        barrierColor: DeskconnOverlay.barrier,
-        transitionDuration: DeskconnMotion.slow,
-        reverseTransitionDuration: DeskconnMotion.normal,
-        pageBuilder: (routeContext, animation, _) => overlayWithFixedBar(
-          routeContext,
-          animation,
-          bottomBar: (_) => _overlayNavBar(
-            routeContext,
-            onApps: () {
-              Navigator.pop(routeContext);
-              final active = _activeMobileApp;
-              if (active != null) _minimizeMobileApp(active.id);
-            },
-          ),
-          content: BackdropFilter(
-            filter: ui.ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-            child: ListenableBuilder(
-              listenable: _windowManager,
-              builder: (_, _) {
-                final windows = _windowManager.windows.where((w) => _appNavigators.containsKey(w.id)).toList()
-                  ..sort((a, b) => a.zIndex.compareTo(b.zIndex));
-                return RecentsView(
-                  apps: [
-                    for (final w in windows)
-                      RecentApp(
-                        id: w.id,
-                        title: w.title,
-                        icon: w.icon,
-                        iconColor: w.iconColor,
-                        snapshot: _appSnapshots[w.id],
-                      ),
-                  ],
-                  onOpen: (id) {
-                    Navigator.pop(routeContext);
-                    _showMobileApp(id);
-                  },
-                  onClose: (id) {
-                    _closeMobileApp(id);
-                    if (_appNavigators.isEmpty) Navigator.pop(routeContext);
-                  },
-                );
-              },
-            ),
-          ),
-        ),
-        transitionsBuilder: (_, _, _, child) => child,
-      ),
-    );
+    if (active != null) {
+      _minimizeMobileApp(active.id);
+      setState(() => _previousApp = active.id);
+      return;
+    }
+    final resumable = _resumableApp;
+    if (resumable != null) _showMobileApp(resumable);
   }
+
+  /// The running apps as previews, the most recently used first.
+  List<RecentApp> get _recentApps {
+    final windows = _windowManager.windows.where((w) => _appNavigators.containsKey(w.id)).toList()
+      ..sort((a, b) => b.zIndex.compareTo(a.zIndex));
+    return [
+      for (final w in windows)
+        RecentApp(id: w.id, title: w.title, icon: w.icon, iconColor: w.iconColor, snapshot: _appSnapshots[w.id]),
+    ];
+  }
+
+  /// The launcher tiles of the apps that run, for their dots.
+  Set<String> get _runningTiles => {
+    for (final w in _windowManager.windows)
+      if (_appNavigators.containsKey(w.id))
+        switch (w.kind) {
+          DesktopAppKind.fileExplorer => 'files',
+          DesktopAppKind.terminal => 'terminal',
+          DesktopAppKind.textEditor => 'editor',
+          DesktopAppKind.resourceMonitor => 'monitor',
+          DesktopAppKind.network => 'network',
+          DesktopAppKind.manifest => 'manifest:${w.category}',
+          DesktopAppKind.portForward || DesktopAppKind.vpn => '',
+        },
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -890,17 +871,23 @@ class _DesktopDetailsScreenState extends State<DesktopDetailsScreen>
       listenable: _windowManager,
       builder: (context, _) {
         final activeApp = _activeMobileApp;
+        final resumable = activeApp == null ? _resumableApp : null;
         return PopScope(
-          canPop: activeApp == null,
+          canPop: activeApp == null && resumable == null,
           onPopInvokedWithResult: (didPop, _) {
-            if (!didPop) unawaited(_handleMobileBack());
+            if (didPop) return;
+            if (activeApp != null) {
+              unawaited(_handleMobileBack());
+            } else if (resumable != null) {
+              _showMobileApp(resumable);
+            }
           },
           child: Scaffold(
             bottomNavigationBar: widget.handle != null
                 ? null
                 : DesktopNavBar(
                     onMachineTap: _openMachines,
-                    onWindowsTap: () => _openRecents(context),
+                    onWindowsTap: _onAppsTap,
                     onSettingsTap: () => _openSettings(context),
                   ),
             body: Stack(
@@ -917,36 +904,60 @@ class _DesktopDetailsScreenState extends State<DesktopDetailsScreen>
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Expanded(
-                        child: Builder(
-                          builder: (context) {
+                        child: LayoutBuilder(
+                          builder: (context, box) {
                             final tiles = _launcherTiles(context, enabled: terminalEnabled, onWallpaper: true);
                             final ids = _orderedLauncherIds(tiles.keys);
-                            return Align(
-                              alignment: Alignment.bottomCenter,
-                              child: GridView.count(
-                                shrinkWrap: true,
-                                padding: const EdgeInsets.fromLTRB(12, 20, 12, 4),
-                                crossAxisCount: 4,
-                                crossAxisSpacing: 4,
-                                mainAxisSpacing: 4,
-                                childAspectRatio: 0.85,
-                                children: [
-                                  for (final id in ids)
-                                    DragTarget<String>(
-                                      key: ValueKey(id),
-                                      onAcceptWithDetails: (details) => _moveLauncherTile(ids, details.data, id),
-                                      builder: (context, candidates, _) => LongPressDraggable<String>(
-                                        data: id,
-                                        feedback: Material(
-                                          type: MaterialType.transparency,
-                                          child: SizedBox(width: 80, height: 94, child: tiles[id]),
+                            final recents = _recentApps;
+                            // Room for the previews is kept whether or not apps run, so the launcher
+                            // never moves; past that the launcher scrolls.
+                            final launcherMax =
+                                (box.maxHeight - RecentsStrip.heightFor(MediaQuery.sizeOf(context).width) - 8).clamp(
+                                  box.maxHeight * 0.4,
+                                  box.maxHeight,
+                                );
+                            return Column(
+                              children: [
+                                Expanded(
+                                  child: recents.isEmpty
+                                      ? const SizedBox.shrink()
+                                      // In the middle of the free space, clear of the launcher.
+                                      : Center(
+                                          child: RecentsStrip(
+                                            apps: recents,
+                                            onOpen: _showMobileApp,
+                                            onClose: _closeMobileApp,
+                                          ),
                                         ),
-                                        childWhenDragging: Opacity(opacity: 0.3, child: tiles[id]),
-                                        child: Opacity(opacity: candidates.isEmpty ? 1 : 0.6, child: tiles[id]),
-                                      ),
-                                    ),
-                                ],
-                              ),
+                                ),
+                                ConstrainedBox(
+                                  constraints: BoxConstraints(maxHeight: launcherMax),
+                                  child: GridView.count(
+                                    shrinkWrap: true,
+                                    padding: const EdgeInsets.fromLTRB(12, 20, 12, 4),
+                                    crossAxisCount: 4,
+                                    crossAxisSpacing: 4,
+                                    mainAxisSpacing: 4,
+                                    childAspectRatio: 0.85,
+                                    children: [
+                                      for (final id in ids)
+                                        DragTarget<String>(
+                                          key: ValueKey(id),
+                                          onAcceptWithDetails: (details) => _moveLauncherTile(ids, details.data, id),
+                                          builder: (context, candidates, _) => LongPressDraggable<String>(
+                                            data: id,
+                                            feedback: Material(
+                                              type: MaterialType.transparency,
+                                              child: SizedBox(width: 80, height: 94, child: tiles[id]),
+                                            ),
+                                            childWhenDragging: Opacity(opacity: 0.3, child: tiles[id]),
+                                            child: Opacity(opacity: candidates.isEmpty ? 1 : 0.6, child: tiles[id]),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ],
                             );
                           },
                         ),
@@ -1534,6 +1545,9 @@ class LauncherTile extends StatelessWidget {
   final bool enabled;
   final bool onWallpaper;
 
+  /// Marks an app that runs, with a dot below its name.
+  final bool running;
+
   const LauncherTile({
     super.key,
     required this.icon,
@@ -1544,6 +1558,7 @@ class LauncherTile extends StatelessWidget {
     required this.onTap,
     this.enabled = true,
     this.onWallpaper = false,
+    this.running = false,
   });
 
   @override
@@ -1582,15 +1597,32 @@ class LauncherTile extends StatelessWidget {
                   ),
           ),
           const SizedBox(height: 4),
-          SizedBox(
-            height: MediaQuery.textScalerOf(context).scale(DeskconnText.label.fontSize!) * _labelLineHeight,
-            child: Text(
-              title,
-              textAlign: TextAlign.center,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: DeskconnText.label.copyWith(color: textColor, height: _labelLineHeight, shadows: textShadows),
-            ),
+          // The dot hangs below the name without taking room of its own, so the tile is laid out as
+          // before and its icon stays where it was.
+          Stack(
+            clipBehavior: Clip.none,
+            alignment: Alignment.topCenter,
+            children: [
+              SizedBox(
+                height: MediaQuery.textScalerOf(context).scale(DeskconnText.label.fontSize!) * _labelLineHeight,
+                child: Text(
+                  title,
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: DeskconnText.label.copyWith(color: textColor, height: _labelLineHeight, shadows: textShadows),
+                ),
+              ),
+              if (running)
+                Positioned(
+                  bottom: -8,
+                  child: Container(
+                    width: 5,
+                    height: 5,
+                    decoration: BoxDecoration(color: textColor, shape: BoxShape.circle),
+                  ),
+                ),
+            ],
           ),
         ],
       ),
