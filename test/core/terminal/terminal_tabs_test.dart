@@ -6,13 +6,18 @@ import 'package:deskconn_mobile_app/core/terminal/terminal_controller.dart';
 import 'package:deskconn_mobile_app/core/terminal/terminal_menu_button.dart';
 import 'package:deskconn_mobile_app/core/terminal/terminal_registry.dart';
 import 'package:deskconn_mobile_app/core/terminal/terminal_screen.dart';
+import 'package:deskconn_mobile_app/core/terminal/terminal_session_store.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:ghostty_dart_xterm/xterm.dart' show TerminalView, TerminalViewState;
 
 class _FakeTerminalController extends TerminalController {
-  _FakeTerminalController(DesktopSessionLaunchConfig config) : super(config: config);
+  _FakeTerminalController(DesktopSessionLaunchConfig config, {this.sessionId, super.previousSession})
+    : super(config: config);
+
+  @override
+  final String? sessionId;
 
   bool disposed = false;
 
@@ -86,6 +91,35 @@ void main() {
     await tester.pump();
     return group;
   }
+
+  test('a new tab follows the session of the tab in front', () {
+    final config = DesktopSessionLaunchConfig(
+      sessionKey: 'front',
+      desktopName: 'Desktop',
+      realm: 'tabs-front',
+      authId: 'user',
+      privateKey: 'key',
+      webRtcEnabled: false,
+    );
+    final group = TerminalGroup('tabs-front');
+    expect(group.activeSessionId, isNull);
+
+    final first = group.addTab(_FakeTerminalController(config, sessionId: 's1'));
+    group.addTab(_FakeTerminalController(config, sessionId: 's2'));
+    expect(group.activeSessionId, 's2');
+    group.selectTab(first.id);
+    expect(group.activeSessionId, 's1');
+
+    final resumed = TerminalController(
+      config: config,
+      resume: const StoredTerminalSession(id: 's3', token: ''),
+      previousSession: 's1',
+    );
+    expect(resumed.previousSession, 's3', reason: 'its own folder, once it has had a session');
+
+    group.addTab(_FakeTerminalController(config, previousSession: group.activeSessionId));
+    expect(group.activeSessionId, 's1', reason: 'still connecting, it will start in the same folder');
+  });
 
   testWidgets('the terminal has no top bar and the floating button opens tabs, new tab and sessions', (tester) async {
     await pumpTabs(tester, 'tabs-menu-realm');

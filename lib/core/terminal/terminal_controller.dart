@@ -23,18 +23,26 @@ import 'terminal_stream.dart';
 class TerminalController {
   /// [resume] attaches to a running session instead of starting one; [takeover] takes it over from
   /// another device that has it open.
-  TerminalController({required this.config, Terminal? terminal, StoredTerminalSession? resume, bool takeover = false})
-    : terminal = terminal ?? Terminal(),
-      _sessionId = resume?.id,
-      _token = resume?.token,
-      _restoring = resume != null,
-      _takeover = takeover;
+  TerminalController({
+    required this.config,
+    Terminal? terminal,
+    StoredTerminalSession? resume,
+    bool takeover = false,
+    String? previousSession,
+  }) : terminal = terminal ?? Terminal(),
+       previousSession = resume?.id ?? previousSession,
+       _sessionId = resume?.id,
+       _token = resume?.token,
+       _restoring = resume != null,
+       _takeover = takeover;
 
   /// Take the session over on the first attach only: later ones reattach this tab's own.
   bool _takeover;
 
   final Terminal terminal;
   final DesktopSessionLaunchConfig config;
+
+  String? previousSession;
   void Function()? onStarted;
   void Function()? onExit;
   void Function()? onClosed;
@@ -277,6 +285,7 @@ class TerminalController {
       token: _token,
       since: _restoring ? null : _seen,
       takeover: _takeover,
+      previous: previousSession,
       cols: terminal.viewWidth,
       rows: terminal.viewHeight,
       onOutput: writeOutputBytes,
@@ -294,7 +303,7 @@ class TerminalController {
     }
     _attachedAt = DateTime.now();
     _takeover = false;
-    _sessionId = attachment.session;
+    previousSession = _sessionId = attachment.session;
     _token = attachment.token;
     unawaited(_remember());
     final firstStart = !reattach || _restoring;

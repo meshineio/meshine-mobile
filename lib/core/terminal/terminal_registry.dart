@@ -54,6 +54,11 @@ class TerminalGroup extends ChangeNotifier {
   String? get activeId => _activeId;
   bool get isEmpty => _tabs.isEmpty;
 
+  String? get activeSessionId {
+    final controller = _tabs.where((t) => t.id == _activeId).firstOrNull?.controller;
+    return controller?.sessionId ?? controller?.previousSession;
+  }
+
   TerminalTab addTab(TerminalController controller) {
     final tab = TerminalTab(id: 't${_nextId++}', controller: controller, title: 'Terminal ${_nextTabNumber++}');
     controller.terminal.onTitleChange = (title) {
