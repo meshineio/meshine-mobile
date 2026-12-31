@@ -2,75 +2,118 @@ import 'package:deskconn_mobile_app/widgets/recents_view.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+const _apps = [
+  RecentApp(id: 'files', title: 'Files', icon: Icons.folder_open, iconColor: Colors.blue),
+  RecentApp(id: 'terminal', title: 'Terminal', icon: Icons.terminal, iconColor: Colors.green),
+];
+
 void main() {
-  Future<List<String>> pumpRecents(
+  Future<({List<String> opened, List<String> closed})> pumpStrip(
     WidgetTester tester, {
-    List<RecentApp> apps = const [
-      RecentApp(id: 'files', title: 'Files', icon: Icons.folder_open, iconColor: Colors.blue),
-    ],
+    List<RecentApp> apps = _apps,
   }) async {
     final opened = <String>[];
+    final closed = <String>[];
     await tester.pumpWidget(
       MaterialApp(
-        home: RecentsView(apps: apps, onOpen: opened.add, onClose: (_) {}),
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.bottomCenter,
+            child: RecentsStrip(apps: apps, onOpen: opened.add, onClose: closed.add),
+          ),
+        ),
       ),
     );
     await tester.pumpAndSettle();
-    return opened;
+    return (opened: opened, closed: closed);
   }
 
-  testWidgets('has no home button, since the Apps tab leaves recents', (tester) async {
-    await pumpRecents(tester);
+  testWidgets('shows the running apps left to right in the order given, with their titles', (tester) async {
+    await pumpStrip(tester);
 
-    expect(find.byIcon(Icons.home_outlined), findsNothing);
-    expect(find.bySemanticsLabel('Home'), findsNothing);
+    expect(find.text('Files'), findsOneWidget);
+    expect(find.text('Terminal'), findsOneWidget);
+    expect(tester.getTopLeft(find.text('Files')).dx, lessThan(tester.getTopLeft(find.text('Terminal')).dx));
+    final width = tester.view.physicalSize.width / tester.view.devicePixelRatio;
+    expect(tester.getSize(find.byType(RecentsStrip)).height, RecentsStrip.heightFor(width));
   });
 
-  testWidgets('tapping the card title opens the app', (tester) async {
-    final opened = await pumpRecents(tester);
+  test('previews fit two across with a third peeking, taller than wide, and stay phone sized', () {
+    expect(RecentsStrip.cardWidth(400), 176);
+    expect(RecentsStrip.cardHeight(400), closeTo(228.8, 0.01));
+    expect(RecentsStrip.cardWidth(1200), 220);
+  });
 
-    await tester.tap(find.text('Files'));
+  testWidgets('tapping a preview resumes its app', (tester) async {
+    final calls = await pumpStrip(tester);
+
+    await tester.tap(find.bySemanticsLabel('Resume Terminal'));
     await tester.pumpAndSettle();
 
-    expect(opened, ['files']);
+    expect(calls.opened, ['terminal']);
+    expect(calls.closed, isEmpty);
   });
 
-  testWidgets('tapping the card snapshot opens the app', (tester) async {
-    final opened = await pumpRecents(tester);
+  testWidgets('swiping a preview up closes its app', (tester) async {
+    final calls = await pumpStrip(tester);
 
-    await tester.tap(find.byIcon(Icons.folder_open).last);
+    await tester.fling(find.bySemanticsLabel('Resume Files'), const Offset(0, -300), 1500);
     await tester.pumpAndSettle();
 
-    expect(opened, ['files']);
+    expect(calls.closed, ['files']);
+    expect(calls.opened, isEmpty);
   });
 
-  testWidgets('tapping a card while the carousel is still moving opens that card', (tester) async {
-    final opened = await pumpRecents(
-      tester,
-      apps: const [
-        RecentApp(id: 'files', title: 'Files', icon: Icons.folder_open, iconColor: Colors.blue),
-        RecentApp(id: 'terminal', title: 'Terminal', icon: Icons.terminal, iconColor: Colors.green),
-        RecentApp(id: 'monitor', title: 'Monitor', icon: Icons.speed, iconColor: Colors.red),
-      ],
+  testWidgets('swiping sideways scrolls the row instead of closing a preview', (tester) async {
+    final many = [
+      for (var i = 0; i < 6; i++)
+        RecentApp(id: 'app$i', title: 'App $i', icon: Icons.widgets_outlined, iconColor: Colors.purple),
+    ];
+    final calls = await pumpStrip(tester, apps: many);
+
+    await tester.drag(find.byType(ListView), const Offset(-1500, 0));
+    await tester.pumpAndSettle();
+
+    expect(calls.closed, isEmpty);
+    expect(find.text('App 5'), findsOneWidget);
+  });
+
+  testWidgets('in a short space the previews shrink to fit instead of overflowing', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: SizedBox(
+              height: 150,
+              child: RecentsStrip(apps: _apps, onOpen: (_) {}, onClose: (_) {}),
+            ),
+          ),
+        ),
+      ),
     );
-
-    final scrollable = find.descendant(of: find.byType(PageView), matching: find.byType(Scrollable));
-    final gesture = await tester.startGesture(tester.getCenter(find.byType(PageView)));
-    for (var i = 0; i < 5; i++) {
-      await gesture.moveBy(const Offset(60, 0));
-      await tester.pump(const Duration(milliseconds: 16));
-    }
-    await gesture.up();
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 16));
-
-    final position = tester.state<ScrollableState>(scrollable.first).position;
-    expect(position.isScrollingNotifier.value, isTrue);
-
-    final center = tester.getCenter(find.byType(PageView));
-    await tester.tapAt(center);
     await tester.pumpAndSettle();
 
-    expect(opened, hasLength(1));
+    expect(tester.takeException(), isNull);
+    expect(tester.getSize(find.byType(RecentsStrip)).height, lessThanOrEqualTo(150));
+    expect(find.text('Files'), findsOneWidget);
+  });
+
+  testWidgets('with almost no room the strip steps aside', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: SizedBox(
+              height: 40,
+              child: RecentsStrip(apps: _apps, onOpen: (_) {}, onClose: (_) {}),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('Files'), findsNothing);
   });
 }
