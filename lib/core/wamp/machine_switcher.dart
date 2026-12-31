@@ -1,11 +1,13 @@
 import 'dart:ui' as ui;
 
+import 'package:deskconn_mobile_app/core/wamp/machine_view_prefs.dart';
 import 'package:deskconn_mobile_app/providers/session_provider.dart';
 import 'package:deskconn_mobile_app/screens/access_management_screen.dart';
 import 'package:deskconn_mobile_app/screens/more_screen.dart';
 import 'package:deskconn_mobile_app/theme/overlay.dart';
 import 'package:deskconn_mobile_app/theme/page_transitions.dart';
 import 'package:deskconn_mobile_app/theme/system_ui.dart';
+import 'package:deskconn_mobile_app/theme/type_scale.dart';
 import 'package:deskconn_mobile_app/widgets/desktop_nav_bar.dart';
 import 'package:deskconn_mobile_app/widgets/machine_grid.dart';
 import 'package:flutter/material.dart';
@@ -110,7 +112,7 @@ class MachinesTab extends StatelessWidget {
   }
 }
 
-class MachinesScreen extends StatelessWidget {
+class MachinesScreen extends StatefulWidget {
   final String? currentRealm;
   final bool overlay;
 
@@ -121,30 +123,138 @@ class MachinesScreen extends StatelessWidget {
   const MachinesScreen({super.key, this.currentRealm, this.overlay = false, this.home = false});
 
   @override
+  State<MachinesScreen> createState() => _MachinesScreenState();
+}
+
+class _MachinesScreenState extends State<MachinesScreen> {
+  final _search = TextEditingController();
+  bool _searching = false;
+
+  @override
+  void initState() {
+    super.initState();
+    MachineViewPrefs.instance.addListener(_onViewChanged);
+    _search.addListener(_onViewChanged);
+  }
+
+  @override
+  void dispose() {
+    MachineViewPrefs.instance.removeListener(_onViewChanged);
+    _search.dispose();
+    super.dispose();
+  }
+
+  void _onViewChanged() {
+    if (mounted) setState(() {});
+  }
+
+  void _closeSearch() {
+    _search.clear();
+    setState(() => _searching = false);
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final overlay = widget.overlay;
+    final foreground = overlay ? DeskconnOverlay.foreground : null;
+    final prefs = MachineViewPrefs.instance;
+    final canManageAccess = context.watch<SessionProvider>().account != null;
+
     final screen = Scaffold(
       backgroundColor: overlay ? Colors.transparent : null,
       appBar: AppBar(
-        title: const Text('Machines'),
+        // A top-level tab: system Back still closes it, as before.
+        automaticallyImplyLeading: false,
+        titleSpacing: _searching ? 4 : null,
+        title: _searching
+            ? TextField(
+                controller: _search,
+                autofocus: true,
+                autofillHints: const [],
+                textInputAction: TextInputAction.search,
+                style: DeskconnText.subtitle.copyWith(color: foreground),
+                cursorColor: foreground,
+                decoration: InputDecoration(
+                  hintText: 'Search machines',
+                  hintStyle: overlay ? DeskconnText.subtitle.copyWith(color: DeskconnOverlay.foregroundMuted) : null,
+                  prefixIcon: Icon(Icons.search, color: foreground),
+                  filled: false,
+                  isCollapsed: true,
+                  contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                ),
+              )
+            : const Text('Machines'),
         backgroundColor: overlay ? Colors.transparent : null,
-        foregroundColor: overlay ? DeskconnOverlay.foreground : null,
+        foregroundColor: foreground,
         surfaceTintColor: overlay ? Colors.transparent : null,
         scrolledUnderElevation: overlay ? 0 : null,
         systemOverlayStyle: overlay ? DeskconnSystemUi.darkScreen : null,
         actions: [
-          if (context.watch<SessionProvider>().account != null)
+          if (_searching)
+            IconButton(tooltip: 'Close search', icon: const Icon(Icons.close), onPressed: _closeSearch)
+          else
             IconButton(
-              tooltip: 'Access management',
-              icon: const Icon(Icons.settings_outlined),
-              onPressed: () =>
-                  Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AccessManagementScreen())),
+              tooltip: 'Search machines',
+              icon: const Icon(Icons.search),
+              onPressed: () => setState(() => _searching = true),
             ),
+          MenuAnchor(
+            builder: (context, menu, _) => IconButton(
+              tooltip: 'More options',
+              icon: const Icon(Icons.more_vert),
+              onPressed: () => menu.isOpen ? menu.close() : menu.open(),
+            ),
+            menuChildren: [
+              MenuItemButton(
+                leadingIcon: Icon(prefs.list ? Icons.grid_view : Icons.view_list),
+                onPressed: () => prefs.setList(!prefs.list),
+                child: Text(prefs.list ? 'Grid view' : 'List view'),
+              ),
+              SubmenuButton(
+                leadingIcon: const Icon(Icons.sort),
+                menuChildren: [
+                  for (final sort in MachineSort.values)
+                    MenuItemButton(
+                      leadingIcon: Icon(sort == prefs.sort ? Icons.check : null),
+                      onPressed: () => prefs.setSort(sort),
+                      child: Text(sort.label),
+                    ),
+                ],
+                child: const Text('Sort by'),
+              ),
+              if (canManageAccess) ...[
+                const Divider(height: 1),
+                MenuItemButton(
+                  leadingIcon: const Icon(Icons.manage_accounts_outlined),
+                  onPressed: () =>
+                      Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AccessManagementScreen())),
+                  child: const Text('Manage access'),
+                ),
+              ],
+            ],
+          ),
         ],
       ),
-      body: MachineGrid(currentRealm: currentRealm, overlay: overlay),
+      body: MachineGrid(currentRealm: widget.currentRealm, overlay: overlay, query: _search.text),
     );
-    if (!overlay || home) return screen;
 
-    return GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => Navigator.maybePop(context), child: screen);
+    // Back closes the search first, then the tab as before.
+    final searchAware = PopScope(
+      canPop: !_searching,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _closeSearch();
+      },
+      child: screen,
+    );
+    if (!overlay || widget.home) return searchAware;
+
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => Navigator.maybePop(context),
+      child: searchAware,
+    );
   }
 }

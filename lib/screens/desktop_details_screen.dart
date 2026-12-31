@@ -11,6 +11,7 @@ import 'package:deskconn_mobile_app/core/wallpaper/wallpaper_cache.dart';
 import 'package:deskconn_mobile_app/core/wallpaper/wallpaper_gradients.dart';
 import 'package:deskconn_mobile_app/core/wamp/desktop_connection_manager.dart';
 import 'package:deskconn_mobile_app/core/wamp/last_used_realm_store.dart';
+import 'package:deskconn_mobile_app/core/wamp/machine_view_prefs.dart';
 import 'package:deskconn_mobile_app/core/wamp/machine_switcher.dart';
 import 'package:deskconn_mobile_app/core/wamp/session_encryption.dart';
 import 'package:deskconn_mobile_app/theme/system_ui.dart';
@@ -160,9 +161,9 @@ class _MachinePagerState extends State<MachinePager> {
 
   void _rememberCurrentDesktop() {
     final realm = _desktops[_page]['realm']?.toString();
-    if (realm != null && !DesktopConnectionManager().isDisconnectedByUser(realm)) {
-      unawaited(LastUsedRealmStore.set(realm));
-    }
+    if (realm == null || DesktopConnectionManager().isDisconnectedByUser(realm)) return;
+    unawaited(LastUsedRealmStore.set(realm));
+    unawaited(MachineViewPrefs.instance.recordAccess(realm));
   }
 
   @override
