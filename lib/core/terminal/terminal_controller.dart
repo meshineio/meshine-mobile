@@ -475,14 +475,17 @@ class TerminalController {
       _resizeTimer?.cancel();
       _resizeTimer = Timer(const Duration(milliseconds: 100), requestRedraw);
     };
-    terminal.onOutput = (String data) {
-      if (!isActive || data.isEmpty) return;
-      if ((!ctrl && !alt) || _report.hasMatch(data) || _modifierKey.hasMatch(data)) return sendSpecialKey(data);
-      final output = _withModifiers(data);
-      ctrl = alt = false;
-      onModifierChanged?.call();
-      sendSpecialKey(output);
-    };
+    terminal.onOutput = sendTyped;
+  }
+
+  /// Sends what was typed with the toolbar's CTRL and ALT, which it uses up.
+  void sendTyped(String data) {
+    if (!isActive || data.isEmpty) return;
+    if ((!ctrl && !alt) || _report.hasMatch(data) || _modifierKey.hasMatch(data)) return sendSpecialKey(data);
+    final output = _withModifiers(data);
+    ctrl = alt = false;
+    onModifierChanged?.call();
+    sendSpecialKey(output);
   }
 
   Future<void> _attemptReconnect() async {
@@ -565,10 +568,12 @@ class TerminalController {
     return alt ? '\x1b$output' : output;
   }
 
+  static const _ctrlSymbols = {'/': 0x1f, '-': 0x1f, '~': 0x1e, '|': 0x1c};
+
   String _applyCtrl(String data) {
     return data.runes.map((code) {
       if (code >= 97 && code <= 122) return String.fromCharCode(code - 96);
-      return String.fromCharCode(code);
+      return String.fromCharCode(_ctrlSymbols[String.fromCharCode(code)] ?? code);
     }).join();
   }
 
