@@ -12,6 +12,7 @@ import 'package:deskconn_mobile_app/core/wallpaper/wallpaper_cache.dart';
 import 'package:deskconn_mobile_app/core/wallpaper/wallpaper_gradients.dart';
 import 'package:deskconn_mobile_app/core/wamp/desktop_connection_manager.dart';
 import 'package:deskconn_mobile_app/core/wamp/machine_disconnect.dart';
+import 'package:deskconn_mobile_app/core/wamp/machine_view_prefs.dart';
 import 'package:deskconn_mobile_app/providers/session_provider.dart';
 import 'package:deskconn_mobile_app/screens/desktop_details_screen.dart';
 import 'package:deskconn_mobile_app/theme/colors.dart';
@@ -19,6 +20,7 @@ import 'package:deskconn_mobile_app/theme/overlay.dart';
 import 'package:deskconn_mobile_app/theme/type_scale.dart';
 import 'package:deskconn_mobile_app/widgets/app_empty_state.dart';
 import 'package:deskconn_mobile_app/widgets/app_skeleton.dart';
+import 'package:deskconn_mobile_app/widgets/content_width.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -32,7 +34,17 @@ class MachineGrid extends StatefulWidget {
   final List<Map<String, dynamic>>? preview;
   final bool previewConnecting;
 
-  const MachineGrid({super.key, this.currentRealm, this.overlay = false, this.preview, this.previewConnecting = false});
+  /// Shows only the machines whose name contains this, ignoring case.
+  final String query;
+
+  const MachineGrid({
+    super.key,
+    this.currentRealm,
+    this.overlay = false,
+    this.preview,
+    this.previewConnecting = false,
+    this.query = '',
+  });
 
   @override
   State<MachineGrid> createState() => _MachineGridState();
@@ -163,6 +175,8 @@ class _MachineGridState extends State<MachineGrid> {
     DesktopConnectionManager().agentStatusRevision.addListener(_handleReconnectingChanged);
     _networkSubscription = ConnectivityService().onNetworkChanged.listen((_) => _handleNetworkChanged());
     DesktopConnectionManager().directRealms.addListener(_handleDirectChanged);
+    MachineViewPrefs.instance.addListener(_handleViewChanged);
+    unawaited(MachineViewPrefs.instance.load());
   }
 
   @override
@@ -174,6 +188,7 @@ class _MachineGridState extends State<MachineGrid> {
     DesktopConnectionManager().reconnectingRealms.removeListener(_handleReconnectingChanged);
     DesktopConnectionManager().agentStatusRevision.removeListener(_handleReconnectingChanged);
     DesktopConnectionManager().directRealms.removeListener(_handleDirectChanged);
+    MachineViewPrefs.instance.removeListener(_handleViewChanged);
     _networkSubscription?.cancel();
     super.dispose();
   }
@@ -183,6 +198,10 @@ class _MachineGridState extends State<MachineGrid> {
   }
 
   void _handleDirectChanged() {
+    if (mounted) setState(() {});
+  }
+
+  void _handleViewChanged() {
     if (mounted) setState(() {});
   }
 
@@ -372,7 +391,8 @@ class _MachineGridState extends State<MachineGrid> {
           );
 
     final preview = widget.preview;
-    if (preview != null) return _machineGrid(preview, gridDelegate, enabled: false);
+    if (preview != null) return _machineGrid(_arranged(preview, enabled: false), gridDelegate, enabled: false);
+    final shown = _arranged(session.desktops, enabled: true);
 
     return RefreshIndicator(
       onRefresh: () async {
@@ -415,25 +435,99 @@ class _MachineGridState extends State<MachineGrid> {
                 ),
               ],
             )
-          : _machineGrid(session.desktops, gridDelegate, enabled: true),
+          : shown.isEmpty
+          ? CustomScrollView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              slivers: [
+                SliverFillRemaining(
+                  child: AppEmptyState(
+                    icon: Icons.search_off,
+                    title: 'No machines match “${widget.query.trim()}”',
+                    subtitle: 'Try another name',
+                    onOverlay: widget.overlay,
+                  ),
+                ),
+              ],
+            )
+          : _machineGrid(shown, gridDelegate, enabled: true),
     );
   }
 
+  _RowStatus _shownStatus(String realm, {required bool enabled}) => enabled
+      ? _statusFor(realm)
+      : widget.previewConnecting
+      ? _RowStatus.connecting
+      : _RowStatus.offline;
+
+  /// The machines matching the search, in the chosen order. Ties go by name, so the order is stable.
+  List<Map<String, dynamic>> _arranged(List<Map<String, dynamic>> machines, {required bool enabled}) {
+    String nameOf(Map<String, dynamic> d) => (d['name'] as String? ?? 'Unnamed Desktop').toLowerCase();
+    String realmOf(Map<String, dynamic> d) => d['realm']?.toString() ?? '';
+    final query = widget.query.trim().toLowerCase();
+    final shown = [
+      for (final d in machines)
+        if (query.isEmpty || nameOf(d).contains(query)) d,
+    ];
+    final prefs = MachineViewPrefs.instance;
+    int byName(Map<String, dynamic> a, Map<String, dynamic> b) => nameOf(a).compareTo(nameOf(b));
+    int rank(Map<String, dynamic> d) => switch (_shownStatus(realmOf(d), enabled: enabled)) {
+      _RowStatus.p2p || _RowStatus.routed => 0,
+      _RowStatus.connecting => 1,
+      _RowStatus.offline => 2,
+    };
+    final Comparator<Map<String, dynamic>> order = switch (prefs.sort) {
+      MachineSort.name => byName,
+      MachineSort.availability => (a, b) {
+        final c = rank(a).compareTo(rank(b));
+        return c != 0 ? c : byName(a, b);
+      },
+      // Most recent first; machines never opened here go last.
+      MachineSort.lastAccessed => (a, b) {
+        final c = (prefs.lastAccessed(realmOf(b)) ?? -1).compareTo(prefs.lastAccessed(realmOf(a)) ?? -1);
+        return c != 0 ? c : byName(a, b);
+      },
+    };
+    return shown..sort(order);
+  }
+
   Widget _machineGrid(List<Map<String, dynamic>> machines, SliverGridDelegate gridDelegate, {required bool enabled}) {
+    final padding = EdgeInsets.fromLTRB(16, 16, 16, 16 + MediaQuery.viewPaddingOf(context).bottom);
+    if (MachineViewPrefs.instance.list) {
+      return ListView.separated(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: padding,
+        itemCount: machines.length,
+        separatorBuilder: (_, _) => const SizedBox(height: 8),
+        itemBuilder: (context, i) {
+          final d = machines[i];
+          final realm = d['realm']?.toString() ?? '';
+          _ensureWallpaperLoaded(realm);
+          return ContentWidth(
+            child: _MachineRow(
+              name: d['name'] as String? ?? 'Unnamed Desktop',
+              status: _shownStatus(realm, enabled: enabled),
+              wallpaper: _wallpapers[realm],
+              gradient: wallpaperGradientById(WallpaperChoice.choices.value[realm]),
+              selected: realm.isNotEmpty && realm == widget.currentRealm,
+              onTap: enabled ? () => _openDesktop(context, d) : null,
+              onLongPress: enabled ? () => _showMachineActions(context, d) : null,
+              onStatusTap: enabled ? () => _showConnectionDialog(context, d) : null,
+              overlay: widget.overlay,
+            ),
+          );
+        },
+      );
+    }
     return GridView.builder(
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + MediaQuery.viewPaddingOf(context).bottom),
+      padding: padding,
       gridDelegate: gridDelegate,
       itemCount: machines.length,
       itemBuilder: (context, i) {
         final d = machines[i];
         final name = d['name'] as String? ?? 'Unnamed Desktop';
         final realm = d['realm']?.toString() ?? '';
-        final status = enabled
-            ? _statusFor(realm)
-            : widget.previewConnecting
-            ? _RowStatus.connecting
-            : _RowStatus.offline;
+        final status = _shownStatus(realm, enabled: enabled);
         _ensureWallpaperLoaded(realm);
 
         return _MachineCard(
@@ -481,7 +575,13 @@ class _MachineCard extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final palette = DeskconnPalette.of(context);
     final wallpaperBytes = wallpaper;
-    final ringColor = selected ? palette.googleBlue : colorScheme.outlineVariant;
+    // Over the wallpaper the screen is dark whatever the theme, so a card without a wallpaper gets the
+    // list rows' frosted surface rather than the light theme's near-white.
+    final ringColor = selected
+        ? palette.googleBlue
+        : overlay
+        ? DeskconnOverlay.outline
+        : colorScheme.outlineVariant;
 
     return Column(
       children: [
@@ -494,7 +594,7 @@ class _MachineCard extends StatelessWidget {
                   : null,
             ),
             child: Material(
-              color: colorScheme.surfaceContainerHighest,
+              color: overlay ? DeskconnOverlay.surface : colorScheme.surfaceContainerHighest,
               clipBehavior: Clip.antiAlias,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(14),
@@ -506,16 +606,7 @@ class _MachineCard extends StatelessWidget {
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    if (gradient != null)
-                      DecoratedBox(decoration: BoxDecoration(gradient: gradient!.gradient))
-                    else if (wallpaperBytes != null)
-                      Image.memory(
-                        wallpaperBytes,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, _, _) => Center(child: Icon(Icons.computer, size: 46, color: palette.subtle)),
-                      )
-                    else
-                      Center(child: Icon(Icons.computer, size: 46, color: palette.subtle)),
+                    _MachinePreview(wallpaper: wallpaperBytes, gradient: gradient, iconSize: 46),
                     Positioned(
                       top: 4,
                       right: 4,
@@ -528,27 +619,168 @@ class _MachineCard extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 8),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.computer, size: 14, color: palette.subtle),
-            const SizedBox(width: 5),
-            Flexible(
-              child: Text(
-                name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: DeskconnText.labelStrong.copyWith(
-                  color: overlay ? DeskconnOverlay.foreground : colorScheme.onSurface,
-                ),
-              ),
-            ),
-          ],
+        Text(
+          name,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.center,
+          style: DeskconnText.labelStrong.copyWith(color: overlay ? DeskconnOverlay.foreground : colorScheme.onSurface),
         ),
       ],
     );
   }
 }
+
+/// The machine's wallpaper, or a computer icon where there is none.
+class _MachinePreview extends StatelessWidget {
+  final Uint8List? wallpaper;
+  final WallpaperGradient? gradient;
+  final double iconSize;
+
+  const _MachinePreview({required this.wallpaper, required this.gradient, required this.iconSize});
+
+  @override
+  Widget build(BuildContext context) {
+    final placeholder = Center(
+      child: Icon(Icons.computer, size: iconSize, color: DeskconnPalette.of(context).subtle),
+    );
+    final gradient = this.gradient;
+    final wallpaper = this.wallpaper;
+    if (gradient != null) return DecoratedBox(decoration: BoxDecoration(gradient: gradient.gradient));
+    if (wallpaper != null) {
+      return Image.memory(wallpaper, fit: BoxFit.cover, errorBuilder: (_, _, _) => placeholder);
+    }
+    return placeholder;
+  }
+}
+
+/// A machine as a row of the list view: its wallpaper small, its name, and its status in words.
+class _MachineRow extends StatelessWidget {
+  final String name;
+  final _RowStatus status;
+  final Uint8List? wallpaper;
+  final WallpaperGradient? gradient;
+  final bool selected;
+  final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
+  final VoidCallback? onStatusTap;
+  final bool overlay;
+
+  const _MachineRow({
+    required this.name,
+    required this.status,
+    required this.wallpaper,
+    required this.gradient,
+    required this.selected,
+    required this.onTap,
+    required this.onLongPress,
+    required this.onStatusTap,
+    this.overlay = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final palette = DeskconnPalette.of(context);
+    final (dotColor, label) = _statusLook(palette, status);
+    final strong = overlay ? DeskconnOverlay.foreground : colorScheme.onSurface;
+    final muted = overlay ? DeskconnOverlay.foregroundMuted : colorScheme.onSurfaceVariant;
+
+    // Each machine on a card of its own, on the same frosted surface as the app's menus.
+    final surface = overlay ? DeskconnOverlay.surface : colorScheme.surfaceContainerHigh;
+    return Material(
+      color: selected ? Color.alphaBlend(palette.googleBlue.withValues(alpha: 0.16), surface) : surface,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: overlay ? DeskconnOverlay.outline : colorScheme.outlineVariant),
+      ),
+      child: InkWell(
+        onTap: onTap,
+        onLongPress: onLongPress,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+          child: Row(
+            children: [
+              Container(
+                width: 60,
+                height: 40,
+                clipBehavior: Clip.antiAlias,
+                decoration: BoxDecoration(
+                  color: overlay ? DeskconnOverlay.glyphBackground : colorScheme.surfaceContainerHighest,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: overlay ? DeskconnOverlay.outline : colorScheme.outlineVariant),
+                ),
+                child: _MachinePreview(wallpaper: wallpaper, gradient: gradient, iconSize: 20),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: DeskconnText.bodyStrong.copyWith(color: strong),
+                    ),
+                    const SizedBox(height: 2),
+                    // Tapping the status opens the connection choices, as the dot on a card does.
+                    Semantics(
+                      button: onStatusTap != null,
+                      label: 'Connection status: $label',
+                      excludeSemantics: true,
+                      child: InkWell(
+                        onTap: onStatusTap,
+                        borderRadius: BorderRadius.circular(6),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 2),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: 7,
+                                height: 7,
+                                decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
+                              ),
+                              const SizedBox(width: 6),
+                              Flexible(
+                                child: Text(
+                                  label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: DeskconnText.caption.copyWith(color: muted),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (selected)
+                Padding(
+                  padding: const EdgeInsets.only(left: 8),
+                  child: Text('Current', style: DeskconnText.captionStrong.copyWith(color: palette.googleBlue)),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The colour and words for a machine's connection, shared by the card's dot and the list's row.
+(Color, String) _statusLook(DeskconnPalette palette, _RowStatus status) => switch (status) {
+  _RowStatus.connecting => (palette.subtle, 'Connecting…'),
+  _RowStatus.p2p => (palette.statusOnline, 'Connected (Direct)'),
+  _RowStatus.routed => (palette.statusRouted, 'Connected (Routed)'),
+  _RowStatus.offline => (palette.statusOffline, 'Offline'),
+};
 
 class _StatusDot extends StatelessWidget {
   final _RowStatus status;
@@ -558,13 +790,7 @@ class _StatusDot extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final palette = DeskconnPalette.of(context);
-    final (dotColor, label) = switch (status) {
-      _RowStatus.connecting => (palette.subtle, 'Connecting…'),
-      _RowStatus.p2p => (palette.statusOnline, 'Connected (Direct)'),
-      _RowStatus.routed => (palette.statusRouted, 'Connected (Routed)'),
-      _RowStatus.offline => (palette.statusOffline, 'Offline'),
-    };
+    final (dotColor, label) = _statusLook(DeskconnPalette.of(context), status);
 
     return Semantics(
       button: onTap != null,

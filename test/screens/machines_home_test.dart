@@ -12,9 +12,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-Future<void> pumpHome(WidgetTester tester, {List<Map<String, dynamic>> desktops = const [], ThemeData? theme}) async {
+Future<void> pumpHome(
+  WidgetTester tester, {
+  List<Map<String, dynamic>> desktops = const [],
+  ThemeData? theme,
+  Map<String, dynamic>? account,
+}) async {
   SharedPreferences.setMockInitialValues({});
-  final session = SessionProvider()..desktops = List.of(desktops);
+  final session = SessionProvider()
+    ..desktops = List.of(desktops)
+    ..account = account;
   await tester.pumpWidget(
     MultiProvider(
       providers: [
