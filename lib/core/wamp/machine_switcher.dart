@@ -2,7 +2,7 @@ import 'dart:ui' as ui;
 
 import 'package:deskconn_mobile_app/providers/session_provider.dart';
 import 'package:deskconn_mobile_app/screens/access_management_screen.dart';
-import 'package:deskconn_mobile_app/screens/settings_screen.dart';
+import 'package:deskconn_mobile_app/screens/more_screen.dart';
 import 'package:deskconn_mobile_app/theme/overlay.dart';
 import 'package:deskconn_mobile_app/theme/page_transitions.dart';
 import 'package:deskconn_mobile_app/theme/system_ui.dart';
@@ -39,7 +39,7 @@ Future<void> switchMachine(
   );
 }
 
-/// The Machines tab: the machines on the wallpaper with the Machines / Apps / Settings bar below.
+/// The Machines tab: the machines on the wallpaper with the Machines / Apps / More bar below.
 /// One widget for both places it appears, over an open desktop and as the home screen after
 /// sign-in, so the two always look and behave the same; only the callbacks differ.
 class MachinesTab extends StatelessWidget {
@@ -54,7 +54,7 @@ class MachinesTab extends StatelessWidget {
   /// Blurs whatever is behind, such as the open desktop.
   final bool blurBackground;
 
-  /// Shows Settings in place of the machines, keeping the bar, as a desktop's Settings tab does.
+  /// Shows More in place of the machines, keeping the bar, as a desktop's More tab does.
   final bool showSettings;
 
   final VoidCallback? onMachines;
@@ -89,11 +89,11 @@ class MachinesTab extends StatelessWidget {
             child: MediaQuery.removePadding(
               context: context,
               removeBottom: true,
-              // Settings is built only while shown; the machines stay underneath, so they keep
+              // More is built only while shown; the machines stay underneath, so they keep
               // their state when the user comes back.
               child: IndexedStack(
                 index: showSettings ? 1 : 0,
-                children: [machines, if (showSettings) const SettingsScreen()],
+                children: [machines, if (showSettings) const MoreScreen()],
               ),
             ),
           ),

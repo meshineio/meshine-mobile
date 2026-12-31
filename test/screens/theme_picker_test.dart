@@ -1,6 +1,6 @@
 import 'package:deskconn_mobile_app/providers/session_provider.dart';
 import 'package:deskconn_mobile_app/providers/theme_provider.dart';
-import 'package:deskconn_mobile_app/screens/settings_screen.dart';
+import 'package:deskconn_mobile_app/screens/more_screen.dart';
 import 'package:deskconn_mobile_app/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -17,7 +17,7 @@ void main() {
           ChangeNotifierProvider(create: (_) => SessionProvider()),
           ChangeNotifierProvider.value(value: theme),
         ],
-        child: MaterialApp(theme: DeskconnTheme.light(), home: const SettingsScreen()),
+        child: MaterialApp(theme: DeskconnTheme.light(), home: const MoreScreen()),
       ),
     );
     await tester.pump();

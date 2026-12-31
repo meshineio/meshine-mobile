@@ -4,7 +4,7 @@ import 'package:deskconn_mobile_app/core/window_manager/desktop_window.dart';
 import 'package:deskconn_mobile_app/providers/session_provider.dart';
 import 'package:deskconn_mobile_app/providers/theme_provider.dart';
 import 'package:deskconn_mobile_app/screens/desktop_details_screen.dart';
-import 'package:deskconn_mobile_app/screens/settings_screen.dart';
+import 'package:deskconn_mobile_app/screens/more_screen.dart';
 import 'package:deskconn_mobile_app/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -139,14 +139,14 @@ void main() {
   testWidgets('settings opens above the bar and apps goes back', (tester) async {
     await _Harness().pump(tester);
 
-    await tester.tap(find.text('Settings'));
+    await tester.tap(find.text('More'));
     await tester.pumpAndSettle();
-    expect(find.byType(SettingsScreen).hitTestable(), findsOneWidget);
+    expect(find.byType(MoreScreen).hitTestable(), findsOneWidget);
     expect(find.text('Apps'), findsOneWidget);
 
     await tester.tap(find.text('Apps'));
     await tester.pumpAndSettle();
-    expect(find.byType(SettingsScreen).hitTestable(), findsNothing);
+    expect(find.byType(MoreScreen).hitTestable(), findsNothing);
     expect(_visible('One'), findsOneWidget);
   });
 

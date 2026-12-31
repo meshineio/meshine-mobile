@@ -7,7 +7,7 @@ import 'package:deskconn_mobile_app/widgets/nav_destination.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-/// The Machines / Apps / Settings bar, at the bottom of a desktop, its overlays and the machines
+/// The Machines / Apps / More bar, at the bottom of a desktop, its overlays and the machines
 /// home screen. It looks the same on every tab and screen and follows the app's theme; the selected
 /// tab gets a soft pill behind its icon. The phone's own navigation area below takes the bar's
 /// colour, so the two read as one surface.
@@ -73,7 +73,7 @@ class _DesktopNavBarState extends State<DesktopNavBar> {
                     selected: appsSelected,
                   ),
                   _DesktopNavBarItem(
-                    destination: DeskconnDestination.settings,
+                    destination: DeskconnDestination.more,
                     onTap: widget.onSettingsTap,
                     selected: widget.settingsSelected,
                   ),
