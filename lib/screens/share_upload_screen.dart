@@ -231,14 +231,18 @@ class _ShareUploadScreenState extends State<ShareUploadScreen> {
         SnackBar(content: Text(widget.files.length == 1 ? '${widget.files.first.name} uploaded' : 'Files uploaded')),
       );
       Navigator.of(context).pop();
-    } on TransferCancelled {
+    } on TransferCancelled catch (e) {
       // The files uploaded in full stay; the one cancelled part way is deleted. The user may pick
       // another folder, or close.
       if (!mounted) return;
       setState(() {
         _uploading = false;
         _cancelling = false;
-        _error = uploaded == 0 ? null : 'Cancelled after uploading $uploaded of ${widget.files.length} files.';
+        final notes = [
+          if (uploaded > 0) 'Cancelled after uploading $uploaded of ${widget.files.length} files.',
+          ?e.note,
+        ];
+        _error = notes.isEmpty ? null : notes.join(' ');
       });
     } catch (e) {
       final realm = _desktop?['realm']?.toString();

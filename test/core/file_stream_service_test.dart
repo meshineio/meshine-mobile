@@ -7,6 +7,8 @@ import 'dart:typed_data';
 import 'package:cryptography/cryptography.dart';
 import 'package:cryptography/dart.dart';
 import 'package:deskconn_mobile_app/core/background/background_work.dart';
+import 'package:deskconn_mobile_app/core/file_explorer/file_explorer_controller.dart';
+import 'package:deskconn_mobile_app/core/file_explorer/models.dart';
 import 'package:deskconn_mobile_app/core/wamp/core_webrtc.dart' as rtc;
 import 'package:deskconn_mobile_app/core/wamp/file_stream_service.dart';
 import 'package:deskconn_mobile_app/core/wamp/core_client.dart' hide Invocation;
@@ -37,12 +39,22 @@ class _Peer implements Session {
   final List<int> contents;
   final channels = <_FileChannel>[];
 
+  /// How each write is answered once its data is in, by its number from 0; null for at once.
+  Future<Map<String, Object?>>? Function(int write)? answerWrite;
+  var writes = 0;
+  var answersInit = true;
+  var initAsked = false;
+  final pieces = <(int, int)>[];
+
+  /// The offsets and sizes written, in order of offset, each once.
+  List<(int, int)> get written => pieces.toSet().toList()..sort((a, b) => a.$1.compareTo(b.$1));
+
   @override
   Future<RPCByteStream> openRPCStream(String procedure, {bool input = false}) async {
     final operation = procedure.split('.').last;
     expect(procedure, 'com.deskconn.file.stream.$operation');
     expect(input, operation == 'init' || operation == 'write');
-    final channel = _FileChannel(contents, operation);
+    final channel = _FileChannel(contents, operation, this);
     channels.add(channel);
     return channel;
   }
@@ -53,12 +65,13 @@ class _Peer implements Session {
 
 // The fake server speaks the same length-framed encrypted protocol as DeskConn.
 class _FileChannel implements RPCByteStream {
-  _FileChannel(this.contents, this.operation) {
+  _FileChannel(this.contents, this.operation, this.peer) {
     _reader = StreamIterator(_output.stream);
   }
 
   final List<int> contents;
   final String operation;
+  final _Peer peer;
   final _output = StreamController<Uint8List>();
   late final StreamIterator<Uint8List> _reader;
   Uint8List _buffer = Uint8List(0);
@@ -83,7 +96,9 @@ class _FileChannel implements RPCByteStream {
     _frame([...box.nonce, ...box.cipherText, ...box.mac.bytes]);
   }
 
-  void _reply(Map<String, Object?> response) => _encrypted(utf8.encode(jsonEncode(response)));
+  void _reply(Map<String, Object?> response) {
+    if (!closed) _encrypted(utf8.encode(jsonEncode(response)));
+  }
 
   @override
   Future<Uint8List> readExact(int size) async {
@@ -124,10 +139,20 @@ class _FileChannel implements RPCByteStream {
     );
     if (remainingWrite > 0) {
       remainingWrite -= plain.length;
-      if (remainingWrite == 0) _reply({'ok': true});
+      if (remainingWrite == 0) {
+        final answer = peer.answerWrite?.call(peer.writes++);
+        if (answer != null) {
+          unawaited(answer.then(_reply));
+        } else {
+          _reply({'ok': true});
+        }
+        peer.pieces.add((bodies.last['offset'] as int, bodies.last['length'] as int));
+      }
       return;
     }
     final request = jsonDecode(utf8.decode(plain)) as Map<String, dynamic>;
+    if (request['op'] == 'init') peer.initAsked = true;
+    if (request['op'] == 'init' && !peer.answersInit) return;
     final op = request['op'] as String;
     expect(op, operation);
     requests.add(op);
@@ -151,6 +176,14 @@ class _FileChannel implements RPCByteStream {
     }
   }
 
+  var aborted = false;
+
+  @override
+  Future<void> abort() {
+    aborted = true;
+    return close();
+  }
+
   @override
   Future<void> close() async {
     if (closed) return;
@@ -161,6 +194,7 @@ class _FileChannel implements RPCByteStream {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   test('channel delivers final queued packet before remote close notification', () async {
     final native = _NativeChannel();
     final channel = rtc.AppDataChannel(native);
@@ -251,7 +285,7 @@ void main() {
   test('a cancelled upload stops between chunks and closes its streams', () async {
     final directory = await Directory.systemTemp.createTemp('file-stream-test-');
     addTearDown(() => directory.delete(recursive: true));
-    // Three 4 MB chunks, sent by one worker: cancelled once the first is sent.
+    // Chunks of 1 MB, sent by one worker: cancelled once the first is sent.
     final file = await File('${directory.path}/upload').writeAsBytes(Uint8List(12 * 1024 * 1024));
     final peer = _Peer();
     var sent = 0;
@@ -261,19 +295,19 @@ void main() {
       ).uploadFile(file.path, '/', numWorkers: 1, onProgress: (done, total) => sent = done, cancelled: () => sent > 0),
       throwsA(isA<TransferCancelled>()),
     );
-    expect(sent, 4 * 1024 * 1024);
+    expect(sent, 256 * 1024);
     expect(peer.channels.every((channel) => channel.closed), isTrue);
   });
 
   test('an upload cancelled as its last chunk is sent has finished', () async {
     final directory = await Directory.systemTemp.createTemp('file-stream-test-');
     addTearDown(() => directory.delete(recursive: true));
-    final file = await File('${directory.path}/upload').writeAsBytes(Uint8List(4 * 1024 * 1024));
+    final file = await File('${directory.path}/upload').writeAsBytes(Uint8List(1024 * 1024));
     var sent = 0;
     await FileStreamService(
       _Peer(),
-    ).uploadFile(file.path, '/', onProgress: (done, total) => sent = done, cancelled: () => sent > 0);
-    expect(sent, 4 * 1024 * 1024);
+    ).uploadFile(file.path, '/', onProgress: (done, total) => sent = done, cancelled: () => sent >= 1024 * 1024);
+    expect(sent, 1024 * 1024);
   });
 
   test('an empty file cancelled while its upload starts is cancelled', () async {
@@ -323,4 +357,255 @@ void main() {
     ]);
     expect(peer.channels.every((channel) => channel.closed), isTrue);
   });
+
+  group('on a bad connection', () {
+    const kb = 1024;
+    const mb = 1024 * kb;
+    const ok = {'ok': true};
+    Future<Map<String, Object?>> never() => Completer<Map<String, Object?>>().future;
+
+    Future<File> upload(int size) async {
+      final directory = await Directory.systemTemp.createTemp('file-stream-test-');
+      addTearDown(() => directory.delete(recursive: true));
+      return File('${directory.path}/upload').writeAsBytes(Uint8List(size));
+    }
+
+    void expectWhole(_Peer peer, int size) {
+      var end = 0;
+      for (final (offset, length) in peer.written) {
+        expect(offset, end);
+        end += length;
+      }
+      expect(end, size);
+    }
+
+    test('chunks grow while they are confirmed fast', () async {
+      final peer = _Peer();
+      await FileStreamService(peer).uploadFile((await upload(4 * mb)).path, '/', numWorkers: 1);
+      expectWhole(peer, 4 * mb);
+      expect(peer.pieces.map((piece) => piece.$2 ~/ kb), [256, 512, 512, 512, 512, 512, 512, 512, 256]);
+    });
+
+    test('a slow chunk is waited for while others still arrive', () async {
+      final peer = _Peer()..answerWrite = (n) => Future.delayed(Duration(milliseconds: n == 0 ? 1500 : 200), () => ok);
+      await FileStreamService(
+        peer,
+        uploadStallTimeout: const Duration(milliseconds: 800),
+      ).uploadFile((await upload(12 * mb)).path, '/', numWorkers: 2);
+      expectWhole(peer, 12 * mb);
+      expect(peer.pieces, hasLength(peer.written.length), reason: 'nothing is sent twice');
+    });
+
+    test('a chunk that stalls is sent again in small pieces on a new stream', () async {
+      final peer = _Peer()..answerWrite = (n) => n == 1 ? never() : null;
+      var sent = 0;
+      await FileStreamService(
+        peer,
+        uploadStallTimeout: const Duration(milliseconds: 500),
+      ).uploadFile((await upload(768 * kb + 5)).path, '/', numWorkers: 1, onProgress: (done, _) => sent = done);
+      expect(peer.pieces, [
+        (0, 256 * kb),
+        (256 * kb, 512 * kb),
+        (256 * kb, 256 * kb),
+        (512 * kb, 256 * kb),
+        (768 * kb, 5),
+      ]);
+      expect(sent, 768 * kb + 5);
+      expect(peer.channels.map((channel) => (channel.operation, channel.aborted)), [
+        ('init', false),
+        ('write', true),
+        ('write', false),
+      ]);
+      expect(peer.channels.every((channel) => channel.closed), isTrue);
+    });
+
+    test('a chunk that keeps stalling fails the upload and drops its streams', () async {
+      final peer = _Peer()..answerWrite = (_) => never();
+      await expectLater(
+        FileStreamService(
+          peer,
+          uploadStallTimeout: const Duration(milliseconds: 300),
+        ).uploadFile((await upload(256 * kb)).path, '/'),
+        throwsA(isA<TimeoutException>()),
+      );
+      expect(peer.pieces, hasLength(3));
+      expect(peer.channels.skip(1).every((channel) => channel.aborted), isTrue);
+    });
+
+    test('a chunk the desktop refuses is not sent again', () async {
+      final peer = _Peer()..answerWrite = (_) async => {'ok': false, 'error': 'no space left on device'};
+      await expectLater(
+        FileStreamService(peer).uploadFile((await upload(256 * kb)).path, '/'),
+        throwsA(isA<StateError>()),
+      );
+      expect(peer.pieces, hasLength(1));
+    });
+
+    test('a stalled upload can be cancelled at once', () async {
+      final peer = _Peer()..answerWrite = (_) => never();
+      final watch = Stopwatch()..start();
+      await expectLater(
+        FileStreamService(peer).uploadFile((await upload(mb)).path, '/', cancelled: () => peer.writes > 0),
+        throwsA(isA<TransferCancelled>()),
+      );
+      expect(watch.elapsed, lessThan(const Duration(seconds: 5)));
+    });
+
+    group('a failed upload', () {
+      _Peer refusing() => _Peer()..answerWrite = (_) async => {'ok': false, 'error': 'no space left on device'};
+      Future<void> run(_Explorer explorer, {bool save = false, bool Function()? cancelled}) async =>
+          explorer.upload((await upload(mb)).path, '/dir', stopOnDisconnect: !save, cancelled: cancelled);
+      Matcher left(String cause, {String note = UploadFailed.partLeft}) => throwsA(
+        isA<UploadFailed>().having((e) => '${e.cause}', 'cause', contains(cause)).having((e) => e.note, 'note', note),
+      );
+
+      test('deletes what it wrote while still counted as work', () async {
+        for (final there in [_nothing, _nothingOnWindows]) {
+          final explorer = _Explorer(refusing(), there: there);
+          await expectLater(run(explorer), throwsA(isA<StateError>()));
+          expect(explorer.deleted, ['/dir/upload']);
+          expect(explorer.workingAtDelete, isTrue);
+        }
+      });
+
+      test('says so when the file it was replacing is gone', () async {
+        final explorer = _Explorer(refusing(), there: _entry());
+        await expectLater(run(explorer), left('no space left', note: UploadFailed.replacedFileGone));
+        expect(explorer.deleted, ['/dir/upload']);
+
+        final peer = _Peer()..answerWrite = (_) => never();
+        await expectLater(
+          run(_Explorer(peer, there: _entry()), cancelled: () => peer.writes > 0),
+          throwsA(isA<TransferCancelled>().having((e) => e.note, 'note', UploadFailed.replacedFileGone)),
+        );
+      });
+
+      test('looks again when what was there was not known', () async {
+        final explorer = _Explorer(refusing(), there: StateError('timed out'), thereLater: _entry());
+        await expectLater(run(explorer), throwsA(isA<StateError>()));
+        expect(explorer.deleted, ['/dir/upload']);
+      });
+
+      test('counts as work from the start, and can be cancelled then', () async {
+        final peer = _Peer();
+        final explorer = _Explorer(peer, there: Completer<FileBrowseResult>().future);
+        await expectLater(
+          run(explorer, cancelled: () => explorer.workingAtStat != null),
+          throwsA(isA<TransferCancelled>()),
+        );
+        expect(explorer.workingAtStat, isTrue);
+        expect(peer.channels, isEmpty);
+      });
+
+      test('says so when it cannot delete what it wrote', () async {
+        await expectLater(run(_Explorer(refusing(), canDelete: false)), left('no space left'));
+      });
+
+      test('never starts over a folder of the same name', () async {
+        final peer = _Peer();
+        final explorer = _Explorer(peer, there: _entry(isDir: true));
+        await expectLater(run(explorer), throwsA(isA<UploadNameIsFolder>()));
+        expect(peer.channels, isEmpty);
+        expect(explorer.deleted, isEmpty);
+      });
+
+      test('deletes nothing when what was there is a link or unknown', () async {
+        for (final there in [_entry(isSymlink: true), StateError('timed out')]) {
+          final explorer = _Explorer(refusing(), there: there);
+          await expectLater(run(explorer), left('no space left'));
+          expect(explorer.deleted, isEmpty);
+
+          final peer = _Peer()..answerWrite = (_) => never();
+          final stopped = _Explorer(peer, there: there);
+          await expectLater(
+            run(stopped, cancelled: () => peer.writes > 0),
+            throwsA(isA<TransferCancelled>().having((e) => e.note, 'note', UploadFailed.partLeft)),
+          );
+          expect(stopped.deleted, isEmpty);
+        }
+      });
+
+      test('leaves a file being saved', () async {
+        final explorer = _Explorer(refusing());
+        await expectLater(run(explorer, save: true), throwsA(isA<StateError>()));
+        expect(explorer.deleted, isEmpty);
+      });
+
+      test('leaves the file that was there when it never began', () async {
+        final explorer = _Explorer(_Unreachable(), there: _entry());
+        await expectLater(run(explorer), throwsA(isA<StateError>()));
+        expect(explorer.deleted, isEmpty);
+      });
+
+      test('that may have begun deletes only a file that was not there', () async {
+        Future<_Explorer> stopped({Object? there, bool madeYet = true}) async {
+          final peer = _Peer()..answersInit = false;
+          final explorer = _Explorer(peer, there: there, madeYet: madeYet);
+          await expectLater(
+            run(explorer, cancelled: () => peer.initAsked),
+            throwsA(
+              isA<TransferCancelled>().having(
+                (e) => e.note,
+                'note',
+                there == null && madeYet ? null : UploadFailed.partLeft,
+              ),
+            ),
+          );
+          expect(peer.channels.single.aborted, isTrue);
+          return explorer;
+        }
+
+        expect((await stopped()).deleted, ['/dir/upload']);
+        expect((await stopped(madeYet: false)).deleted, isEmpty);
+        expect((await stopped(there: _entry())).deleted, isEmpty);
+      });
+    });
+  });
+}
+
+final Object _nothing = StateError('lstat /dir/upload: no such file or directory');
+final Object _nothingOnWindows = StateError('CreateFile upload: The system cannot find the file specified.');
+
+FileBrowseResult _entry({bool isDir = false, bool isSymlink = false}) =>
+    FileBrowseResult(path: '/dir/upload', homePath: '/', entries: const [], isDir: isDir, isSymlink: isSymlink);
+
+class _Unreachable extends _Peer {
+  @override
+  Future<RPCByteStream> openRPCStream(String procedure, {bool input = false}) async => throw StateError('unreachable');
+}
+
+class _Explorer extends FileExplorerController {
+  _Explorer(Session session, {this.canDelete = true, this.madeYet = true, Object? there, Object? thereLater})
+    : there = [there ?? _nothing, thereLater ?? there ?? _nothing],
+      super(session, 'test.upload');
+
+  final bool canDelete;
+
+  /// Whether the desktop has made the file when it's asked to delete it.
+  final bool madeYet;
+
+  /// What the upload's name is on the desktop beforehand and later, or why that's not known.
+  final List<Object> there;
+  final deleted = <String>[];
+  bool? workingAtStat;
+  bool? workingAtDelete;
+
+  bool get _working => BackgroundWork.instance.items.value.isNotEmpty;
+
+  @override
+  Future<FileBrowseResult> stat(String path) async {
+    final answer = workingAtStat == null ? there.first : there.last;
+    workingAtStat ??= _working;
+    if (answer is FileBrowseResult) return answer;
+    if (answer is Future<FileBrowseResult>) return answer;
+    throw answer;
+  }
+
+  @override
+  Future<void> delete(String path, {Duration timeout = Duration.zero}) async {
+    workingAtDelete = _working;
+    if (!canDelete) throw StateError('unreachable');
+    if (!madeYet) throw _nothing;
+    deleted.add(path);
+  }
 }

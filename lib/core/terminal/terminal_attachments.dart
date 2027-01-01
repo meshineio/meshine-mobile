@@ -55,6 +55,8 @@ String attachmentPaste(String dir, List<String> names) {
 
 /// Why attaching to a terminal on [desktop] failed, for the strip with Retry.
 String attachmentErrorMessage(Object error, String desktop) {
+  if (error is UploadFailed) return '${attachmentErrorMessage(error.cause, desktop)} ${error.note}';
+  if (error is UploadNameIsFolder) return '$error';
   final raw = error.toString().toLowerCase();
   if (raw.contains('no_such_procedure') || raw.contains('disabled')) {
     return 'Files is turned off on $desktop. Turn it on there with `desk setup`.';
