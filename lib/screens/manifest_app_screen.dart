@@ -14,6 +14,7 @@ import 'package:deskconn_mobile_app/core/wamp/desktop_connection_manager.dart';
 import 'package:deskconn_mobile_app/core/wamp/session_encryption.dart';
 
 import 'runtime_monitor.dart';
+import 'runtime_properties.dart';
 
 /// A manifest app the desktop lists in capabilities.list, enabled and with a manifest.
 class ManifestAppEntry {
@@ -137,31 +138,58 @@ class ManifestAppScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: Text(app.name)),
-      body: const bool.fromEnvironment('MESHINE_RUNTIME') && app.id == 'runtime-system'
+      body: const bool.fromEnvironment('MESHINE_RUNTIME') && app.id.startsWith('runtime-')
           ? ValueListenableBuilder<bool>(
               valueListenable: AppForeground.instance.isForeground,
-              builder: (context, foreground, _) => foreground
-                  ? RuntimeMonitor(
-                      key: ValueKey(config.realm),
-                      allowReconnect: () => DesktopConnectionManager().allowReconnect(config.realm),
-                      call: (procedure, args) async {
-                        final session = await _desktopSession(config);
-                        final result = await session.call(procedure, args: args).timeout(DeskconnConfig.callTimeout);
-                        return _plain(result.args.first);
-                      },
-                      read: (procedure, args) async {
-                        final session = await _desktopSession(config);
-                        final apps = await listDesktopApps(session);
-                        if (apps.capabilities['resource-monitor'] != true ||
-                            !apps.manifestApps.any((entry) => entry.id == app.id) ||
-                            !context.mounted ||
-                            !AppForeground.instance.isForeground.value) {
-                          return null;
-                        }
-                        return SessionEncryption.deskconnd(session).call(procedure, arg: args);
-                      },
-                    )
-                  : const SizedBox.shrink(),
+              builder: (context, foreground, _) {
+                if (!foreground) return const SizedBox.shrink();
+                if (app.id != 'runtime-system') {
+                  return RuntimeProperties(
+                    key: ValueKey((config.realm, app.id)),
+                    realm: config.realm,
+                    appId: app.id,
+                    connect: () {
+                      late final session = _desktopSession(config).timeout(DeskconnConfig.callTimeout);
+                      return (
+                        manifest: () async {
+                          final result = await (await session)
+                              .call(DeskconnProcedures.deskconndManifestGet, args: [app.id])
+                              .timeout(DeskconnConfig.callTimeout);
+                          return _plain(result.args.first);
+                        },
+                        capabilities: () async =>
+                            SessionEncryption.deskconnd(await session)
+                                .call(DeskconnProcedures.deskconndCapabilitiesList)
+                                .timeout(DeskconnConfig.callTimeout),
+                        invoke: (keyExchange, procedure, payload) async => SessionEncryption.forKeyExchange(
+                          await session,
+                          keyExchange,
+                        ).call(procedure, arg: payload).timeout(DeskconnConfig.callTimeout),
+                      );
+                    },
+                  );
+                }
+                return RuntimeMonitor(
+                  key: ValueKey(config.realm),
+                  allowReconnect: () => DesktopConnectionManager().allowReconnect(config.realm),
+                  call: (procedure, args) async {
+                    final session = await _desktopSession(config);
+                    final result = await session.call(procedure, args: args).timeout(DeskconnConfig.callTimeout);
+                    return _plain(result.args.first);
+                  },
+                  read: (procedure, args) async {
+                    final session = await _desktopSession(config);
+                    final apps = await listDesktopApps(session);
+                    if (apps.capabilities['resource-monitor'] != true ||
+                        !apps.manifestApps.any((entry) => entry.id == app.id) ||
+                        !context.mounted ||
+                        !AppForeground.instance.isForeground.value) {
+                      return null;
+                    }
+                    return SessionEncryption.deskconnd(session).call(procedure, arg: args);
+                  },
+                );
+              },
             )
           : ManifestAppView(config: config, appId: app.id, capabilities: capabilities),
     );
