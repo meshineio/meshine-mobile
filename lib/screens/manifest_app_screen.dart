@@ -5,7 +5,6 @@ import 'dart:typed_data';
 import 'package:app_engine/app_engine.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'package:deskconn_mobile_app/core/app_foreground.dart';
 import 'package:deskconn_mobile_app/core/constants.dart';
 import 'package:deskconn_mobile_app/core/errors/deskconn_error_mapper.dart';
 import 'package:deskconn_mobile_app/core/terminal/terminal_background_service.dart';
@@ -13,7 +12,7 @@ import 'package:deskconn_mobile_app/core/wamp/core_client.dart';
 import 'package:deskconn_mobile_app/core/wamp/desktop_connection_manager.dart';
 import 'package:deskconn_mobile_app/core/wamp/session_encryption.dart';
 
-import 'runtime_monitor.dart';
+import 'runtime_app.dart';
 
 /// A manifest app the desktop lists in capabilities.list, enabled and with a manifest.
 class ManifestAppEntry {
@@ -137,38 +136,13 @@ class ManifestAppScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: Text(app.name)),
-      body: const bool.fromEnvironment('MESHINE_RUNTIME') && app.id == 'runtime-system'
-          ? ValueListenableBuilder<bool>(
-              valueListenable: AppForeground.instance.isForeground,
-              builder: (context, foreground, _) => foreground
-                  ? RuntimeMonitor(
-                      key: ValueKey(config.realm),
-                      allowReconnect: () => DesktopConnectionManager().allowReconnect(config.realm),
-                      call: (procedure, args) async {
-                        final session = await _desktopSession(config);
-                        final result = await session.call(procedure, args: args).timeout(DeskconnConfig.callTimeout);
-                        return _plain(result.args.first);
-                      },
-                      read: (procedure, args) async {
-                        final session = await _desktopSession(config);
-                        final apps = await listDesktopApps(session);
-                        if (apps.capabilities['resource-monitor'] != true ||
-                            !apps.manifestApps.any((entry) => entry.id == app.id) ||
-                            !context.mounted ||
-                            !AppForeground.instance.isForeground.value) {
-                          return null;
-                        }
-                        return SessionEncryption.deskconnd(session).call(procedure, arg: args);
-                      },
-                    )
-                  : const SizedBox.shrink(),
-            )
-          : ManifestAppView(config: config, appId: app.id, capabilities: capabilities),
+      body: ManifestAppView(config: config, appId: app.id, capabilities: capabilities),
     );
   }
 }
 
-/// Fetches manifest app [appId] from the desktop and renders its entry screen.
+/// Fetches manifest app [appId] from the desktop and renders its entry screen, in the shared
+/// runtime if it uses services.
 class ManifestAppView extends StatefulWidget {
   const ManifestAppView({super.key, required this.config, required this.appId, required this.capabilities});
 
@@ -186,6 +160,7 @@ class _ManifestAppViewState extends State<ManifestAppView> {
   ManifestCaller? _caller;
   ManifestFileLoader? _loadFile;
   String? _error;
+  bool _usesRuntime = false;
 
   @override
   void initState() {
@@ -200,7 +175,12 @@ class _ManifestAppViewState extends State<ManifestAppView> {
       final result = await session
           .call(DeskconnProcedures.deskconndManifestGet, args: [widget.appId])
           .timeout(DeskconnConfig.callTimeout);
-      final app = ManifestApp(_plain(result.args.first) as Map<String, dynamic>);
+      final manifest = _plain(result.args.first) as Map<String, dynamic>;
+      if (const bool.fromEnvironment('MESHINE_RUNTIME') && manifest['uses'] is Map) {
+        if (mounted) setState(() => _usesRuntime = true);
+        return;
+      }
+      final app = ManifestApp(manifest);
       final encryption = SessionEncryption.forKeyExchange(session, app.keyExchange);
       if (!mounted) return;
       setState(() {
@@ -216,6 +196,33 @@ class _ManifestAppViewState extends State<ManifestAppView> {
 
   @override
   Widget build(BuildContext context) {
+    if (_usesRuntime) {
+      return RuntimeApp(
+        key: ValueKey((widget.config.realm, widget.appId)),
+        realm: widget.config.realm,
+        appId: widget.appId,
+        allowReconnect: () => DesktopConnectionManager().allowReconnect(widget.config.realm),
+        connect: () {
+          late final session = _desktopSession(widget.config).timeout(DeskconnConfig.callTimeout);
+          return (
+            manifest: () async {
+              final result = await (await session)
+                  .call(DeskconnProcedures.deskconndManifestGet, args: [widget.appId])
+                  .timeout(DeskconnConfig.callTimeout);
+              return _plain(result.args.first);
+            },
+            capabilities: () async =>
+                SessionEncryption.deskconnd(await session)
+                    .call(DeskconnProcedures.deskconndCapabilitiesList)
+                    .timeout(DeskconnConfig.callTimeout),
+            invoke: (keyExchange, procedure, payload) async => SessionEncryption.forKeyExchange(
+              await session,
+              keyExchange,
+            ).call(procedure, arg: payload).timeout(DeskconnConfig.callTimeout),
+          );
+        },
+      );
+    }
     final error = _error;
     if (error != null) {
       return Center(
