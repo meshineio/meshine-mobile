@@ -1,3 +1,4 @@
+import java.util.Base64
 import java.io.FileInputStream
 import java.util.Properties
 
@@ -86,4 +87,15 @@ flutter {
 
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
+}
+
+// Flutter passes --dart-define values as a comma-separated list of base64 strings.
+val runtimeFlag = Base64.getEncoder().encodeToString("MESHINE_RUNTIME=true".toByteArray())
+if (providers.gradleProperty("dart-defines").orNull?.split(",")?.contains(runtimeFlag) == true) {
+    val buildRuntime = tasks.register<Exec>("buildMeshineRuntime") {
+        workingDir(rootProject.projectDir.parentFile)
+        commandLine("sh", "tool/build-runtime.sh", "android")
+    }
+    android.sourceSets.getByName("main").jniLibs.srcDir(rootProject.file("../build/meshine-runtime/jniLibs"))
+    tasks.named("preBuild").configure { dependsOn(buildRuntime) }
 }

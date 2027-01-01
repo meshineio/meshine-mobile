@@ -53,9 +53,9 @@ dependencies:
   xconn: ^0.14.0
   app_engine:
     git:
-      url: https://github.com/xconnio/deskconn-app-engine
+      url: https://github.com/meshineio/meshine-app-runtime.git
       path: packages/renderer-dart
-      ref: main
+      ref: 6ddab6161f32e26c55f62f52f8827d70e20ff8f6
 
 
   crypto: any

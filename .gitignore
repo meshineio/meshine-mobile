@@ -50,3 +50,5 @@ app.*.map.json
 *.keystore
 *.b64
 key.properties
+/ios/Flutter/Runtime.xcconfig
+/ios/Flutter/libmeshine_runtime.a
