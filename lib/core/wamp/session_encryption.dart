@@ -21,21 +21,15 @@ bool isKeysRejectedError(Object error) {
 class SessionEncryption {
   SessionEncryption._(this.session, this.keyExchangeProcedure);
 
-  static final Expando<SessionEncryption> _deskconnd = Expando();
-
-  static final Expando<SessionEncryption> _remoteControl = Expando();
-
-  static final Expando<SessionEncryption> _media = Expando();
-
   static SessionEncryption deskconnd(Session session) =>
-      _deskconnd[session] ??= SessionEncryption._(session, DeskconnProcedures.deskconndKeyExchange);
+      forKeyExchange(session, DeskconnProcedures.deskconndKeyExchange);
 
   static SessionEncryption remoteControl(Session session) =>
-      _remoteControl[session] ??= SessionEncryption._(session, DeskconnProcedures.deskconndRemoteControlKeyExchange);
+      forKeyExchange(session, DeskconnProcedures.deskconndRemoteControlKeyExchange);
 
   /// media-app's keys, for its index query (Pictures, Videos, Documents).
   static SessionEncryption media(Session session) =>
-      _media[session] ??= SessionEncryption._(session, DeskconnProcedures.deskconndMediaKeyExchange);
+      forKeyExchange(session, DeskconnProcedures.deskconndMediaKeyExchange);
 
   static final Expando<Map<String, SessionEncryption>> _byKeyExchange = Expando();
 
