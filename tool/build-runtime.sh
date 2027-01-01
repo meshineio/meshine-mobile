@@ -1,5 +1,5 @@
 #!/bin/sh
-# Run flutter pub get first. Build from the pinned app_engine checkout.
+# Run flutter pub get first. Build from the pinned meshine_runtime checkout.
 set -eu
 cd "$(dirname "$0")/.."
 crate=$(python3 - <<'PY'
@@ -7,7 +7,7 @@ from pathlib import Path
 from urllib.parse import urljoin, urlparse, unquote
 import json
 config = Path(".dart_tool/package_config.json").resolve()
-package = next(p for p in json.loads(config.read_text())["packages"] if p["name"] == "app_engine")
+package = next(p for p in json.loads(config.read_text())["packages"] if p["name"] == "meshine_runtime")
 root = Path(unquote(urlparse(urljoin(config.as_uri(), package["rootUri"])).path))
 print(root.parents[1] / "runtime/Cargo.toml")
 PY

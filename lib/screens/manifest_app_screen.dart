@@ -143,6 +143,7 @@ class ManifestAppScreen extends StatelessWidget {
               builder: (context, foreground, _) => foreground
                   ? RuntimeMonitor(
                       key: ValueKey(config.realm),
+                      allowReconnect: () => DesktopConnectionManager().allowReconnect(config.realm),
                       call: (procedure, args) async {
                         final session = await _desktopSession(config);
                         final result = await session.call(procedure, args: args).timeout(DeskconnConfig.callTimeout);
