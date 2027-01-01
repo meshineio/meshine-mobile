@@ -32,7 +32,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Set up Java 17
-        uses: actions/setup-java@v3
+        uses: actions/setup-java@v5
         with:
           java-version: '17'
           distribution: 'temurin'
@@ -45,6 +45,13 @@ jobs:
 
       - name: Install dependencies
         run: make install
+
+      - name: Prepare the internal Resource Monitor pilot
+        if: env.TRACK == 'internal'
+        run: |
+          rustup target add aarch64-linux-android
+          sdkmanager --install 'ndk;28.2.13676358'
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
 
       - name: Decode Keystore
         run: |
@@ -64,7 +71,15 @@ jobs:
           BASE=$(grep '^version:' pubspec.yaml | sed 's/.*+//')
           BUILD=$((BASE + GITHUB_RUN_NUMBER))
           echo "BUILD=$BUILD" >> "$GITHUB_ENV"
-          flutter build appbundle --no-tree-shake-icons --target-platform android-arm64 --build-number="$BUILD"
+          flags=()
+          if [[ "$TRACK" == internal ]]; then
+            flags+=(--dart-define=MESHINE_RUNTIME=true)
+          fi
+          flutter build appbundle "${flags[@]}" --no-tree-shake-icons --target-platform android-arm64 --build-number="$BUILD"
+
+      - name: Verify the internal bundle contains the runtime
+        if: env.TRACK == 'internal'
+        run: unzip -t build/app/outputs/bundle/release/app-release.aab base/lib/arm64-v8a/libmeshine_runtime.so
 
       - name: Upload to Play Store
         uses: r0adkll/upload-google-play@v1

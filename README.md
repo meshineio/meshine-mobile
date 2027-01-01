@@ -108,6 +108,7 @@ flutter run --dart-define=MESHINE_RUNTIME=true
 ```
 
 Gradle builds the pinned Rust library automatically for flagged builds.
+The Play Store workflow enables the pilot only on the internal track.
 
 For a physical iOS device on macOS, use `rustup target add aarch64-apple-ios`
 and `sh tool/build-runtime.sh ios` before the same Flutter command. Remove
