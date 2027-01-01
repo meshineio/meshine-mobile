@@ -1,7 +1,7 @@
 import 'package:deskconn_mobile_app/core/terminal/terminal_launcher.dart';
 import 'package:deskconn_mobile_app/core/terminal/terminal_sessions_sheet.dart';
 import 'package:deskconn_mobile_app/core/terminal/terminal_stream.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const _sessions = [

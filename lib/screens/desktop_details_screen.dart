@@ -1,4 +1,5 @@
 import 'package:deskconn_mobile_app/core/background/open_target.dart';
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:ui' as ui;
@@ -31,7 +32,7 @@ import 'package:deskconn_mobile_app/screens/more_screen.dart';
 import 'package:deskconn_mobile_app/widgets/desktop_nav_bar.dart';
 import 'package:deskconn_mobile_app/widgets/recents_view.dart';
 import 'package:app_engine/app_engine.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/rendering.dart';
 import 'package:provider/provider.dart';
@@ -552,9 +553,10 @@ class _DesktopDetailsScreenState extends State<DesktopDetailsScreen>
       final cachedChecksum = await WallpaperCache.cachedChecksum(realm);
       if (cachedChecksum == checksum && _wallpaperBytes != null) return;
 
-      final wallpaper =
-          await encryption.call(DeskconnProcedures.deskconndWallpaperGet, timeout: const Duration(seconds: 120))
-              as Map<String, dynamic>;
+      final wallpaper = await encryption.call(
+        DeskconnProcedures.deskconndWallpaperGet,
+        timeout: const Duration(seconds: 120),
+      ) as Map<String, dynamic>;
       final data = wallpaper['data'] as String?;
       if (data == null || data.isEmpty) return;
 

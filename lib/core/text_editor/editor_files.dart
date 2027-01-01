@@ -111,9 +111,9 @@ class EditorFiles {
   }
 
   Future<void> save(String path, String original, String edited) => _run(
-    (explorer) => SessionEncryption.deskconnd(
-      explorer.session,
-    ).call(DeskconnProcedures.deskconndFileEdit, arg: {'path': path, 'patch': buildEditPatch(original, edited)}),
+    (explorer) =>
+        SessionEncryption.deskconnd(explorer.session)
+            .call(DeskconnProcedures.deskconndFileEdit, arg: {'path': path, 'patch': buildEditPatch(original, edited)}),
   );
 
   Future<void> create(String path, String content) async {
@@ -135,9 +135,9 @@ class EditorFiles {
   Future<GitOriginal> gitOriginal(String path) async {
     try {
       final result = await _run(
-        (explorer) => SessionEncryption.deskconnd(
-          explorer.session,
-        ).call(DeskconnProcedures.deskconndGitOriginal, arg: {'path': path}),
+        (explorer) =>
+            SessionEncryption.deskconnd(explorer.session)
+                .call(DeskconnProcedures.deskconndGitOriginal, arg: {'path': path}),
       );
       return GitOriginal.fromJson(Map<String, dynamic>.from(result as Map));
     } catch (_) {
@@ -149,11 +149,10 @@ class EditorFiles {
     try {
       final result = Map<String, dynamic>.from(
         await _run(
-              (explorer) => SessionEncryption.deskconnd(
-                explorer.session,
-              ).call(DeskconnProcedures.deskconndGitStatus, arg: {'path': path}),
-            )
-            as Map,
+          (explorer) =>
+              SessionEncryption.deskconnd(explorer.session)
+                  .call(DeskconnProcedures.deskconndGitStatus, arg: {'path': path}),
+        ) as Map,
       );
       return {
         for (final entry in (result['entries'] as List?) ?? const [])

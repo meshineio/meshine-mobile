@@ -1,10 +1,12 @@
 import 'package:deskconn_mobile_app/core/background/background_work.dart';
+
 import 'dart:async';
 import 'dart:io';
 import 'dart:convert';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:pdfx/pdfx.dart';
@@ -1289,9 +1291,8 @@ typedef DeviceDownload = ({int size, String? uri});
 /// its name, or the "name (n).ext" a second copy gets.
 Future<DeviceDownload?> findInDeviceDownloads(String filename, int size) async {
   try {
-    final found = await const MethodChannel(
-      'deskconn/file',
-    ).invokeMapMethod<String, Object?>('findInDownloads', {'filename': filename, 'size': size});
+    final found = await const MethodChannel('deskconn/file')
+        .invokeMapMethod<String, Object?>('findInDownloads', {'filename': filename, 'size': size});
     final foundSize = found?['size'];
     if (foundSize is! int) return null;
     return (size: foundSize, uri: found?['uri'] as String?);
@@ -1351,9 +1352,8 @@ Future<SavedDownload?> downloadToPhone(
     if (choice == _ExistingDownloadChoice.open) {
       final opened = uri != null ? await openDeviceFile(uri, name) : await openDeviceDownloads();
       if (!opened && context.mounted) {
-        ScaffoldMessenger.maybeOf(
-          context,
-        )?.showSnackBar(const SnackBar(content: Text('No app on this phone can open this file.')));
+        ScaffoldMessenger.maybeOf(context)
+            ?.showSnackBar(const SnackBar(content: Text('No app on this phone can open this file.')));
       }
       return null;
     }
@@ -1405,9 +1405,8 @@ Future<String> saveToDevice(String filename, Uint8List bytes) async =>
 /// [uri] opens it (from Android 10).
 Future<({String path, bool inDownloads, String? uri})> saveToDeviceDownloads(String filename, Uint8List bytes) async {
   try {
-    final saved = await const MethodChannel(
-      'deskconn/file',
-    ).invokeMethod<Object?>('saveToDownloads', {'filename': filename, 'bytes': bytes});
+    final saved = await const MethodChannel('deskconn/file')
+        .invokeMethod<Object?>('saveToDownloads', {'filename': filename, 'bytes': bytes});
     if (saved is Map) {
       return (path: saved['path'] as String? ?? 'Downloads/$filename', inDownloads: true, uri: saved['uri'] as String?);
     }

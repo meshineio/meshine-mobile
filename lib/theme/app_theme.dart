@@ -2,7 +2,7 @@ import 'package:deskconn_mobile_app/theme/colors.dart';
 import 'package:deskconn_mobile_app/theme/editor_colors.dart';
 import 'package:deskconn_mobile_app/theme/page_transitions.dart';
 import 'package:deskconn_mobile_app/theme/system_ui.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// The app's light and dark themes. Both come from one builder, [_build], fed with each theme's
 /// colour scheme and palette, so every component is styled once and only the colours differ.
@@ -48,6 +48,9 @@ class DeskconnTheme {
   /// Corner rounding, shared by every component so the app reads as one set.
   static const _radiusSmall = 12.0;
   static const _radiusLarge = 20.0;
+
+  /// Dims the screen behind dialogs, sheets and drawers. Material's own default is lighter.
+  static const _barrier = Colors.black54;
 
   static ThemeData _build(ColorScheme scheme, DeskconnPalette palette, DeskconnEditorTheme editor) {
     final isDark = scheme.brightness == Brightness.dark;
@@ -128,6 +131,7 @@ class DeskconnTheme {
       progressIndicatorTheme: ProgressIndicatorThemeData(color: scheme.primary),
       dialogTheme: DialogThemeData(
         backgroundColor: palette.surface,
+        barrierColor: _barrier,
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(borderRadius: large),
         titleTextStyle: baseText.titleLarge?.copyWith(color: palette.heading, fontWeight: FontWeight.w600),
@@ -135,6 +139,7 @@ class DeskconnTheme {
       ),
       bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: palette.surface,
+        modalBarrierColor: _barrier,
         surfaceTintColor: Colors.transparent,
         dragHandleColor: palette.border,
         shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(_radiusLarge))),
@@ -152,7 +157,7 @@ class DeskconnTheme {
         contentTextStyle: baseText.bodyMedium?.copyWith(color: scheme.onInverseSurface),
         actionTextColor: scheme.onInverseSurface,
       ),
-      drawerTheme: DrawerThemeData(backgroundColor: palette.surface),
+      drawerTheme: DrawerThemeData(backgroundColor: palette.surface, scrimColor: _barrier),
       extensions: [palette, editor],
     );
   }

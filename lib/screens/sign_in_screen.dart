@@ -9,7 +9,7 @@ import 'package:deskconn_mobile_app/screens/standalone_sign_in_screen.dart';
 import 'package:deskconn_mobile_app/widgets/app_snack_bar.dart';
 import 'package:deskconn_mobile_app/widgets/auth_card_layout.dart';
 import 'package:deskconn_mobile_app/widgets/theme_toggle.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 

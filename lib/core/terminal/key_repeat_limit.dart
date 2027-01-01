@@ -1,7 +1,7 @@
 import 'dart:async';
 
 class KeyRepeatLimit {
-  KeyRepeatLimit({required Future<void> Function() roundTrip}) : _roundTrip = roundTrip;
+  KeyRepeatLimit({required this._roundTrip});
 
   static const maxInFlight = 8;
 

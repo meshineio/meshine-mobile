@@ -5,7 +5,7 @@ import 'package:deskconn_mobile_app/widgets/app_error_view.dart';
 import 'package:deskconn_mobile_app/widgets/app_loading.dart';
 import 'package:deskconn_mobile_app/widgets/section_header.dart';
 import 'package:deskconn_mobile_app/widgets/settings_tile.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Future<void> pump(WidgetTester tester, Widget child) {

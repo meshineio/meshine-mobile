@@ -7,7 +7,7 @@ import 'package:deskconn_mobile_app/theme/spacing.dart';
 import 'package:deskconn_mobile_app/widgets/app_card.dart';
 import 'package:deskconn_mobile_app/widgets/section_header.dart';
 import 'package:deskconn_mobile_app/widgets/settings_tile.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 /// Chooses the protocol of the cloud connection, and shows how the cloud and the open machines are

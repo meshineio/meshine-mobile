@@ -14,14 +14,11 @@ const Duration _closeTimeout = Duration(seconds: 5);
 class ShellHandle {
   ShellHandle({
     required this.shellId,
-    required void Function(Uint8List bytes) send,
-    required void Function(int cols, int rows) resize,
-    required Future<void> Function() close,
-    required Future<void> Function() written,
-  }) : _send = send,
-       _written = written,
-       _resize = resize,
-       _close = close;
+    required this._send,
+    required this._resize,
+    required this._close,
+    required this._written,
+  });
 
   final String shellId;
   final void Function(Uint8List bytes) _send;

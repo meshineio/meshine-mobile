@@ -8,7 +8,7 @@ import 'package:deskconn_mobile_app/theme/spacing.dart';
 import 'package:deskconn_mobile_app/widgets/app_card.dart';
 import 'package:deskconn_mobile_app/widgets/app_snack_bar.dart';
 import 'package:deskconn_mobile_app/widgets/profile_header.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 class AccountInformationScreen extends StatefulWidget {

@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:deskconn_mobile_app/theme/colors.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class RingGauge extends StatelessWidget {
   final double percent;

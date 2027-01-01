@@ -8,7 +8,7 @@ import 'package:deskconn_mobile_app/screens/sign_up_screen.dart';
 import 'package:deskconn_mobile_app/screens/standalone_sign_in_screen.dart';
 import 'package:deskconn_mobile_app/theme/app_theme.dart';
 import 'package:deskconn_mobile_app/widgets/email_check.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';

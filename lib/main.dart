@@ -1,6 +1,7 @@
 import 'package:deskconn_mobile_app/core/background/open_target.dart';
 import 'package:deskconn_mobile_app/core/background/background_suspender.dart';
 import 'package:deskconn_mobile_app/core/app_foreground.dart';
+
 import 'dart:async';
 import 'dart:ui';
 
@@ -24,6 +25,7 @@ import 'package:deskconn_mobile_app/screens/restoring_machines_screen.dart';
 import 'package:deskconn_mobile_app/screens/share_upload_screen.dart';
 import 'package:deskconn_mobile_app/screens/sign_in_screen.dart';
 import 'package:deskconn_mobile_app/theme/app_theme.dart';
+import 'package:deskconn_mobile_app/theme/legacy_material_theme.dart';
 import 'package:deskconn_mobile_app/theme/motion.dart';
 import 'package:deskconn_mobile_app/theme/system_ui.dart';
 import 'package:deskconn_mobile_app/theme/typography.dart';
@@ -34,7 +36,7 @@ import 'package:deskconn_mobile_app/widgets/offline_dialog.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:deskconn_mobile_app/core/update/update_service.dart';
 import 'package:deskconn_mobile_app/firebase_options.dart';
@@ -148,7 +150,7 @@ class DeskconnApp extends StatelessWidget {
                     child: Stack(
                       fit: StackFit.expand,
                       children: [
-                        child ?? const SizedBox.shrink(),
+                        LegacyMaterialTheme(child: child ?? const SizedBox.shrink()),
                         // Over every screen: what the terminals asked to open meanwhile.
                         TerminalOpenBanner(opens: TerminalOpens.instance),
                       ],

@@ -56,9 +56,7 @@ enum TerminalEnd {
 /// with a snapshot of [snapshot] bytes that redraws the screen as it was at [offset], which is
 /// shown only when [restore] is set.
 class TerminalOutputCursor {
-  TerminalOutputCursor({required int offset, required int snapshot, required this.restore})
-    : _seen = offset,
-      _snapshot = snapshot;
+  TerminalOutputCursor({required int offset, required this._snapshot, required this.restore}) : _seen = offset;
 
   final bool restore;
   int _seen;

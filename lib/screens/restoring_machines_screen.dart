@@ -2,7 +2,7 @@ import 'package:deskconn_mobile_app/theme/overlay.dart';
 import 'package:deskconn_mobile_app/theme/system_ui.dart';
 import 'package:deskconn_mobile_app/widgets/desktop_nav_bar.dart';
 import 'package:deskconn_mobile_app/widgets/machine_grid.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class RestoringMachinesScreen extends StatelessWidget {
   const RestoringMachinesScreen({super.key, required this.machines, required this.connecting});

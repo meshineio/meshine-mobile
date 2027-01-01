@@ -9,7 +9,7 @@ import 'package:deskconn_mobile_app/widgets/content_width.dart';
 import 'package:deskconn_mobile_app/widgets/app_card.dart';
 import 'package:deskconn_mobile_app/widgets/section_header.dart';
 import 'package:deskconn_mobile_app/widgets/settings_tile.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 class MoreScreen extends StatefulWidget {
@@ -128,9 +128,8 @@ class _MoreScreenState extends State<MoreScreen> {
                       children: [
                         Text(
                           _themeLabel(theme.mode),
-                          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                            color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6),
-                          ),
+                          style: Theme.of(context).textTheme.bodyMedium
+                              ?.copyWith(color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6)),
                         ),
                         const SizedBox(width: 4),
                         const Icon(Icons.chevron_right, size: 20),

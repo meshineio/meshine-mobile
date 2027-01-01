@@ -14,7 +14,7 @@ export 'package:xconn/xconn.dart'
     show ApplicationError, ClientConfig, TransportPool, Result, Invocation, Event, ConnectionPath, DirectConfig;
 
 class Session {
-  Session(this.native, {Future<void> Function()? release}) : _release = release;
+  Session(this.native, {this._release});
 
   final core.Session native;
   final Future<void> Function()? _release;

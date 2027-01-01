@@ -1,5 +1,6 @@
 import 'package:deskconn_mobile_app/core/background/background_work.dart';
 import 'package:deskconn_mobile_app/core/app_foreground.dart';
+
 import 'dart:async';
 
 import 'package:deskconn_mobile_app/core/auth/standalone_login.dart';

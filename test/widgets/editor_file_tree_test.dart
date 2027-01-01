@@ -1,7 +1,7 @@
 import 'package:deskconn_mobile_app/core/file_explorer/models.dart';
 import 'package:deskconn_mobile_app/core/text_editor/editor_files.dart';
 import 'package:deskconn_mobile_app/widgets/editor_file_tree.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// /repo holds README.md and blocks/, and blocks/ holds poll.yaml.

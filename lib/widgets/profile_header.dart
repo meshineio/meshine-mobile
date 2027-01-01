@@ -1,7 +1,7 @@
 import 'package:deskconn_mobile_app/theme/colors.dart';
 import 'package:deskconn_mobile_app/theme/spacing.dart';
 import 'package:deskconn_mobile_app/theme/type_scale.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Avatar initial, name and a subtitle line, as at the top of the account screens.
 class ProfileHeader extends StatelessWidget {

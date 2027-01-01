@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
 
 import 'package:deskconn_mobile_app/core/background/background_work.dart';
@@ -188,9 +188,8 @@ Future<SavedDownload?> _download(
   } catch (e) {
     dialog.close();
     if (navigator.mounted) {
-      ScaffoldMessenger.maybeOf(
-        navigator.context,
-      )?.showSnackBar(SnackBar(content: Text(fileErrorMessage(e, 'Couldn\'t download $name.'))));
+      ScaffoldMessenger.maybeOf(navigator.context)
+          ?.showSnackBar(SnackBar(content: Text(fileErrorMessage(e, 'Couldn\'t download $name.'))));
     }
     return null;
   } finally {

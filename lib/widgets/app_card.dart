@@ -1,6 +1,6 @@
 import 'package:deskconn_mobile_app/core/wamp/ui.dart';
 import 'package:deskconn_mobile_app/theme/colors.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// The app's one card, for forms, grouped lists and tiles: the theme's card colour, large rounded
 /// corners and a thin border, with no shadow. Its content is clipped to the corners, so list tiles

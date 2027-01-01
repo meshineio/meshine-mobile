@@ -4,7 +4,7 @@ import 'dart:math' show max;
 import 'package:deskconn_mobile_app/widgets/pinch_listener.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:deskconn_mobile_app/theme/system_ui.dart';
 import 'package:deskconn_mobile_app/theme/terminal_colors.dart';
@@ -17,6 +17,7 @@ import 'package:ghostty_dart_xterm/ui.dart' as xterm show SelectionMode, Termina
 
 import 'package:deskconn_mobile_app/core/port_forward/localhost_link.dart';
 import 'package:deskconn_mobile_app/core/port_forward/port_forward_controller.dart';
+
 import 'attachment_strip.dart';
 import 'smooth_terminal_scroll.dart';
 import 'speech_input.dart';
@@ -301,9 +302,9 @@ class _TerminalTabsViewState extends State<TerminalTabsView> {
     setState(() => _addingTab = true);
     try {
       // The token the app has for it, if it had it open, attaches without a takeover.
-      final stored = (await TerminalSessionStore.instance.sessions(
-        widget.realm,
-      )).where((session) => session.id == choice.session.id).firstOrNull;
+      final stored = (await TerminalSessionStore.instance.sessions(widget.realm))
+          .where((session) => session.id == choice.session.id)
+          .firstOrNull;
       final controller = await startNewTerminalTab(
         realm: widget.realm,
         desktopName: widget.desktopName,
@@ -1244,9 +1245,8 @@ class _TerminalPaneState extends State<TerminalPane> with WidgetsBindingObserver
   Future<void> _attach() async {
     final attachments = widget.controller.attachments;
     if (attachments.busy) {
-      ScaffoldMessenger.maybeOf(
-        context,
-      )?.showSnackBar(const SnackBar(content: Text('Wait for the attachment being sent, or cancel it, first.')));
+      ScaffoldMessenger.maybeOf(context)
+          ?.showSnackBar(const SnackBar(content: Text('Wait for the attachment being sent, or cancel it, first.')));
       return;
     }
     final List<AttachmentFile> files;

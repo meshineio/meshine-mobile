@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class OtpResendButton extends StatelessWidget {
   const OtpResendButton({super.key, required this.label, required this.isLoading, required this.onPressed});

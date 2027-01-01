@@ -1,7 +1,7 @@
 import 'package:deskconn_mobile_app/theme/colors.dart';
 import 'package:deskconn_mobile_app/theme/type_scale.dart';
 import 'package:deskconn_mobile_app/widgets/validators.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Ticks off each of [Validators.passwordRules] as [password] meets it.
 class PasswordRulesChecklist extends StatelessWidget {

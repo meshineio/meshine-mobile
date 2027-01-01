@@ -10,7 +10,7 @@ import 'package:deskconn_mobile_app/core/wamp/session_encryption.dart';
 import 'package:deskconn_mobile_app/screens/file_explorer_screen.dart' show saveToDevice;
 import 'package:deskconn_mobile_app/theme/overlay.dart';
 import 'package:deskconn_mobile_app/theme/type_scale.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:deskconn_mobile_app/core/wamp/core_client.dart';
 import 'package:deskconn_mobile_app/widgets/app_card.dart';
 
@@ -716,9 +716,8 @@ class _ScreenshotPreviewScreenState extends State<_ScreenshotPreviewScreen> {
       final filename = 'screenshot_${DateTime.now().millisecondsSinceEpoch}.png';
       final savedPath = await saveToDevice(filename, widget.bytes);
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Saved: $savedPath'), duration: const Duration(seconds: 5)));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Saved: $savedPath'), duration: const Duration(seconds: 5)));
       }
     } catch (e) {
       if (mounted) {

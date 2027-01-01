@@ -7,7 +7,7 @@ import 'package:deskconn_mobile_app/widgets/app_loading.dart';
 import 'package:deskconn_mobile_app/widgets/email_check.dart';
 import 'package:deskconn_mobile_app/widgets/validators.dart';
 import 'package:deskconn_mobile_app/widgets/app_card.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 AccessApi _api(BuildContext context) => AccessApi(context.read<SessionProvider>().cloudCall);
@@ -65,9 +65,8 @@ class _RoleChip extends StatelessWidget {
       ),
       child: Text(
         _capitalize(role),
-        style: Theme.of(
-          context,
-        ).textTheme.labelSmall?.copyWith(color: strong ? scheme.onPrimaryContainer : scheme.onSurfaceVariant),
+        style: Theme.of(context).textTheme.labelSmall
+            ?.copyWith(color: strong ? scheme.onPrimaryContainer : scheme.onSurfaceVariant),
       ),
     );
   }

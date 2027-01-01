@@ -1,5 +1,5 @@
 import 'package:deskconn_mobile_app/theme/motion.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 Widget pageFadeTransition(Animation<double> animation, Widget child, {BuildContext? context}) {
   if (context != null && DeskconnMotion.reduce(context)) return child;
