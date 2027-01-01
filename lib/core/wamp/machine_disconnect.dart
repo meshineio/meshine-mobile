@@ -11,9 +11,10 @@ import 'package:deskconn_mobile_app/core/wamp/last_used_realm_store.dart';
 /// sessions run on, to be opened again later.
 Future<void> disconnectMachine(String realm) async {
   final manager = DesktopConnectionManager()..refuseReconnect(realm);
-  Future<void> atMost(int seconds, List<Future<void>> work) => Future.wait(
-    work,
-  ).then<void>((_) {}, onError: (Object _) {}).timeout(Duration(seconds: seconds), onTimeout: () {});
+  Future<void> atMost(int seconds, List<Future<void>> work) =>
+      Future.wait(work)
+          .then<void>((_) {}, onError: (Object _) {})
+          .timeout(Duration(seconds: seconds), onTimeout: () {});
   // While connected, so that the desktop hears of it; a dead connection mustn't hold it up. Uploads
   // stop between chunks, then delete what they wrote.
   await Future.wait([

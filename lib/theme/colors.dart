@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Raw brand colors used only by the theme builder in [app_theme.dart].
 /// Widgets must resolve colors via [DeskconnPalette.of] or `Theme.of(context)`

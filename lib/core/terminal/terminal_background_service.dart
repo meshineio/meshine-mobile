@@ -159,9 +159,8 @@ class DesktopSessionForeground {
     // connections for disconnectAll to report to the screens showing them.
     // A connection that only looks alive mustn't hold the disconnect up: sessions not ended in
     // time are ended the next time their terminal opens.
-    await Future.wait([
-      for (final realm in realms) TerminalRegistry().closeTerminal(realm, release: false),
-    ]).timeout(const Duration(seconds: 6), onTimeout: () => const []);
+    await Future.wait([for (final realm in realms) TerminalRegistry().closeTerminal(realm, release: false)])
+        .timeout(const Duration(seconds: 6), onTimeout: () => const []);
     for (final realm in realms) {
       unawaited(PortForwardController.forRealm(realm).stopAll());
       // Sessions whose tab isn't open are ended too, the next time their terminal opens.

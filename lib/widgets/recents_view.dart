@@ -2,7 +2,7 @@ import 'dart:ui' as ui;
 
 import 'package:deskconn_mobile_app/theme/overlay.dart';
 import 'package:deskconn_mobile_app/theme/type_scale.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class RecentApp {
   final String id;

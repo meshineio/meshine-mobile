@@ -21,20 +21,19 @@ import 'terminal_stream.dart';
 /// the desktop across dropped connections and is attached to again with what was missed; on
 /// older desktops it runs the shell that ends with its stream.
 class TerminalController {
-  /// [resume] attaches to a running session instead of starting one; [takeover] takes it over from
+  /// [resume] attaches to a running session instead of starting one; [_takeover] takes it over from
   /// another device that has it open.
   TerminalController({
     required this.config,
     Terminal? terminal,
     StoredTerminalSession? resume,
-    bool takeover = false,
+    this._takeover = false,
     String? previousSession,
   }) : terminal = terminal ?? Terminal(),
        previousSession = resume?.id ?? previousSession,
        _sessionId = resume?.id,
        _token = resume?.token,
-       _restoring = resume != null,
-       _takeover = takeover;
+       _restoring = resume != null;
 
   /// Take the session over on the first attach only: later ones reattach this tab's own.
   bool _takeover;

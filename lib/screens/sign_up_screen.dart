@@ -5,7 +5,7 @@ import 'package:deskconn_mobile_app/screens/verify_otp_screen.dart';
 import 'package:deskconn_mobile_app/widgets/app_snack_bar.dart';
 import 'package:deskconn_mobile_app/widgets/auth_card_layout.dart';
 import 'package:deskconn_mobile_app/widgets/password_requirement_item.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import 'package:deskconn_mobile_app/widgets/email_check.dart';

@@ -16,7 +16,7 @@ import 'package:deskconn_mobile_app/core/wamp/cloud_protocol.dart';
 import 'package:deskconn_mobile_app/core/wamp/machine_list_store.dart';
 import 'package:deskconn_mobile_app/core/wamp/wamp_client.dart';
 import 'package:device_info_plus/device_info_plus.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:deskconn_mobile_app/core/wamp/core_client.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 

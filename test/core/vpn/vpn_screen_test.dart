@@ -1,6 +1,6 @@
 import 'package:deskconn_mobile_app/core/vpn/vpn_controller.dart';
 import 'package:deskconn_mobile_app/screens/vpn_screen.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fakes.dart';

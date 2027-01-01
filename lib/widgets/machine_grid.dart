@@ -1,4 +1,5 @@
 import 'package:deskconn_mobile_app/core/app_foreground.dart';
+
 import 'dart:async';
 import 'dart:typed_data';
 
@@ -21,7 +22,7 @@ import 'package:deskconn_mobile_app/theme/type_scale.dart';
 import 'package:deskconn_mobile_app/widgets/app_empty_state.dart';
 import 'package:deskconn_mobile_app/widgets/app_skeleton.dart';
 import 'package:deskconn_mobile_app/widgets/content_width.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 enum _RowStatus { connecting, p2p, routed, offline }
@@ -315,9 +316,8 @@ class _MachineGridState extends State<MachineGrid> {
   }
 
   Future<void> _enterDesktop(BuildContext context, Map<String, dynamic> desktop) {
-    return Navigator.of(
-      context,
-    ).pushAndRemoveUntil(MaterialPageRoute(builder: (_) => MachinePager(desktop: desktop)), (route) => false);
+    return Navigator.of(context)
+        .pushAndRemoveUntil(MaterialPageRoute(builder: (_) => MachinePager(desktop: desktop)), (route) => false);
   }
 
   Future<bool> _showConnectionDialog(BuildContext context, Map<String, dynamic> desktop) async {

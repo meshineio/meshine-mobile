@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:deskconn_mobile_app/core/wamp/cloud_protocol.dart';
 import 'package:deskconn_mobile_app/theme/spacing.dart';
 import 'package:deskconn_mobile_app/theme/type_scale.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class LaunchStatus extends StatefulWidget {
   const LaunchStatus({

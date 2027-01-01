@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 enum DeskconnDestination {
   machines(Icons.desktop_windows_outlined, 'Machines'),

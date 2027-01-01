@@ -13,6 +13,8 @@ analyzer:
   exclude:
     # Builds copy plugin sources (Firebase's, through Swift Package Manager) in here.
     - build/**
+    - android/**
+    - ios/**
 
 linter:
   # The lint rules applied to this project can be customized in the

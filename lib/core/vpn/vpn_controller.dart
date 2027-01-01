@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
@@ -27,9 +28,7 @@ abstract class VpnLink {
 typedef VpnLinkFactory = Future<VpnLink> Function(DesktopSessionLaunchConfig config);
 
 class VpnController extends ChangeNotifier {
-  VpnController({required VpnPlatform platform, required VpnLinkFactory openLink})
-    : _platform = platform,
-      _openLink = openLink;
+  VpnController({required this._platform, required this._openLink});
 
   static final VpnController shared = VpnController(
     platform: AndroidVpnPlatform.instance,

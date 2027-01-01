@@ -1,6 +1,6 @@
 import 'package:deskconn_mobile_app/theme/app_theme.dart';
 import 'package:deskconn_mobile_app/theme/editor_colors.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:re_highlight/styles/github.dart';
 import 'package:re_highlight/styles/monokai-sublime.dart';

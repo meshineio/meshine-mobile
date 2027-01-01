@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 enum DesktopAppKind { terminal, fileExplorer, textEditor, resourceMonitor, portForward, vpn, network, manifest }
 

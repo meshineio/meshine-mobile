@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// The terminal's colours. The terminal stays dark in both app themes, as terminals usually do, so
 /// these have one value each; change them here and every terminal screen follows.

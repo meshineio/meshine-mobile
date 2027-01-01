@@ -4,7 +4,7 @@ import 'package:deskconn_mobile_app/core/background/background_work.dart';
 import 'package:deskconn_mobile_app/core/file_explorer/models.dart';
 import 'package:deskconn_mobile_app/core/terminal/attachment_strip.dart';
 import 'package:deskconn_mobile_app/core/terminal/terminal_attachments.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 final _now = DateTime(2026, 12, 30, 14, 25, 1);

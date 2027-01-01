@@ -1,5 +1,5 @@
 import 'package:deskconn_mobile_app/widgets/validators.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class PasswordRequirementItem extends StatelessWidget {
   final bool isMet;

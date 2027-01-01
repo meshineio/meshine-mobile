@@ -21,9 +21,11 @@ final rawFontSize = RegExp(r'fontSize:');
 
 Iterable<String> dartFiles(String target) {
   if (FileSystemEntity.typeSync(target) == FileSystemEntityType.file) return [target];
-  return Directory(
-    target,
-  ).listSync(recursive: true).whereType<File>().map((file) => file.path).where((path) => path.endsWith('.dart'));
+  return Directory(target)
+      .listSync(recursive: true)
+      .whereType<File>()
+      .map((file) => file.path)
+      .where((path) => path.endsWith('.dart'));
 }
 
 List<String> violations(List<String> targets, bool Function(String line) match, Set<String> allowlist) {

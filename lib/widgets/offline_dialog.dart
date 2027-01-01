@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:app_settings/app_settings.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class OfflineDialog extends StatefulWidget {
   final Listenable connectivity;

@@ -1,7 +1,7 @@
 import 'package:deskconn_mobile_app/core/wamp/ui.dart';
 import 'package:deskconn_mobile_app/widgets/app_card.dart';
 import 'package:deskconn_mobile_app/widgets/logo.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// The layout of the sign-in style forms: the logo above the form, in the app's one [AppCard].
 class AuthCardLayout extends StatelessWidget {

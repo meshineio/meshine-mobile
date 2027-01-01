@@ -304,9 +304,8 @@ void main() {
     addTearDown(() => directory.delete(recursive: true));
     final file = await File('${directory.path}/upload').writeAsBytes(Uint8List(1024 * 1024));
     var sent = 0;
-    await FileStreamService(
-      _Peer(),
-    ).uploadFile(file.path, '/', onProgress: (done, total) => sent = done, cancelled: () => sent >= 1024 * 1024);
+    await FileStreamService(_Peer())
+        .uploadFile(file.path, '/', onProgress: (done, total) => sent = done, cancelled: () => sent >= 1024 * 1024);
     expect(sent, 1024 * 1024);
   });
 

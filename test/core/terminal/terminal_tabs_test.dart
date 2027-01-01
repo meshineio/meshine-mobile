@@ -7,7 +7,7 @@ import 'package:deskconn_mobile_app/core/terminal/terminal_menu_button.dart';
 import 'package:deskconn_mobile_app/core/terminal/terminal_registry.dart';
 import 'package:deskconn_mobile_app/core/terminal/terminal_screen.dart';
 import 'package:deskconn_mobile_app/core/terminal/terminal_session_store.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:ghostty_dart_xterm/xterm.dart' show TerminalView, TerminalViewState;

@@ -1,6 +1,6 @@
 import 'package:deskconn_mobile_app/core/terminal/toolbar.dart';
 import 'package:deskconn_mobile_app/core/terminal/toolbar_layout.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';

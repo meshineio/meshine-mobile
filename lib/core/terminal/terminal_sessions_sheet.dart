@@ -1,5 +1,5 @@
 import 'package:deskconn_mobile_app/theme/terminal_colors.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'terminal_stream.dart';
 
