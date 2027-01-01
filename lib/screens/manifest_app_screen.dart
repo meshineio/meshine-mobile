@@ -5,7 +5,6 @@ import 'dart:typed_data';
 import 'package:app_engine/app_engine.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'package:deskconn_mobile_app/core/app_foreground.dart';
 import 'package:deskconn_mobile_app/core/constants.dart';
 import 'package:deskconn_mobile_app/core/errors/deskconn_error_mapper.dart';
 import 'package:deskconn_mobile_app/core/terminal/terminal_background_service.dart';
@@ -13,12 +12,11 @@ import 'package:deskconn_mobile_app/core/wamp/core_client.dart';
 import 'package:deskconn_mobile_app/core/wamp/desktop_connection_manager.dart';
 import 'package:deskconn_mobile_app/core/wamp/session_encryption.dart';
 
-import 'runtime_monitor.dart';
-import 'runtime_properties.dart';
+import 'runtime_app.dart';
 
 /// A manifest app the desktop lists in capabilities.list, enabled and with a manifest.
 class ManifestAppEntry {
-  const ManifestAppEntry({required this.id, required this.name, this.icon});
+  const ManifestAppEntry({required this.id, required this.name, this.icon, this.usesRuntime = false});
 
   final String id;
   final String name;
@@ -26,6 +24,9 @@ class ManifestAppEntry {
   /// Its manifest's icon: an icon name, one of the app's PNG files by its path, which
   /// [manifestFileLoader] loads, or an https URL. See [ManifestIcon].
   final String? icon;
+
+  /// Whether it uses versioned services, which only the shared runtime supports.
+  final bool usesRuntime;
 }
 
 /// Converts a WAMP result to plain JSON types, so maps are `Map<String, dynamic>`.
@@ -47,6 +48,7 @@ DesktopApps parseDesktopApps(dynamic list) {
             id: app['id'].toString(),
             name: app['name']?.toString() ?? app['id'].toString(),
             icon: app['icon'] is String ? app['icon'] as String : null,
+            usesRuntime: app['uses'] is Map,
           ),
     ],
   );
@@ -138,56 +140,29 @@ class ManifestAppScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: Text(app.name)),
-      body: const bool.fromEnvironment('MESHINE_RUNTIME') && app.id.startsWith('runtime-')
-          ? ValueListenableBuilder<bool>(
-              valueListenable: AppForeground.instance.isForeground,
-              builder: (context, foreground, _) {
-                if (!foreground) return const SizedBox.shrink();
-                if (app.id != 'runtime-system') {
-                  return RuntimeProperties(
-                    key: ValueKey((config.realm, app.id)),
-                    realm: config.realm,
-                    appId: app.id,
-                    connect: () {
-                      late final session = _desktopSession(config).timeout(DeskconnConfig.callTimeout);
-                      return (
-                        manifest: () async {
-                          final result = await (await session)
-                              .call(DeskconnProcedures.deskconndManifestGet, args: [app.id])
-                              .timeout(DeskconnConfig.callTimeout);
-                          return _plain(result.args.first);
-                        },
-                        capabilities: () async =>
-                            SessionEncryption.deskconnd(await session)
-                                .call(DeskconnProcedures.deskconndCapabilitiesList)
-                                .timeout(DeskconnConfig.callTimeout),
-                        invoke: (keyExchange, procedure, payload) async => SessionEncryption.forKeyExchange(
-                          await session,
-                          keyExchange,
-                        ).call(procedure, arg: payload).timeout(DeskconnConfig.callTimeout),
-                      );
-                    },
-                  );
-                }
-                return RuntimeMonitor(
-                  key: ValueKey(config.realm),
-                  allowReconnect: () => DesktopConnectionManager().allowReconnect(config.realm),
-                  call: (procedure, args) async {
-                    final session = await _desktopSession(config);
-                    final result = await session.call(procedure, args: args).timeout(DeskconnConfig.callTimeout);
+      body: const bool.fromEnvironment('MESHINE_RUNTIME') && app.usesRuntime
+          ? RuntimeApp(
+              key: ValueKey((config.realm, app.id)),
+              realm: config.realm,
+              appId: app.id,
+              allowReconnect: () => DesktopConnectionManager().allowReconnect(config.realm),
+              connect: () {
+                late final session = _desktopSession(config).timeout(DeskconnConfig.callTimeout);
+                return (
+                  manifest: () async {
+                    final result = await (await session)
+                        .call(DeskconnProcedures.deskconndManifestGet, args: [app.id])
+                        .timeout(DeskconnConfig.callTimeout);
                     return _plain(result.args.first);
                   },
-                  read: (procedure, args) async {
-                    final session = await _desktopSession(config);
-                    final apps = await listDesktopApps(session);
-                    if (apps.capabilities['resource-monitor'] != true ||
-                        !apps.manifestApps.any((entry) => entry.id == app.id) ||
-                        !context.mounted ||
-                        !AppForeground.instance.isForeground.value) {
-                      return null;
-                    }
-                    return SessionEncryption.deskconnd(session).call(procedure, arg: args);
-                  },
+                  capabilities: () async =>
+                      SessionEncryption.deskconnd(await session)
+                          .call(DeskconnProcedures.deskconndCapabilitiesList)
+                          .timeout(DeskconnConfig.callTimeout),
+                  invoke: (keyExchange, procedure, payload) async => SessionEncryption.forKeyExchange(
+                    await session,
+                    keyExchange,
+                  ).call(procedure, arg: payload).timeout(DeskconnConfig.callTimeout),
                 );
               },
             )

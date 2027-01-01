@@ -3,7 +3,7 @@
 import 'package:flutter/material.dart' as legacy;
 import 'package:deskconn_mobile_app/core/app_foreground.dart';
 import 'package:deskconn_mobile_app/theme/legacy_material_theme.dart';
-import 'package:deskconn_mobile_app/screens/runtime_properties.dart';
+import 'package:deskconn_mobile_app/screens/runtime_app.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -15,6 +15,7 @@ void main() {
     const route = 'org.example.lighting.light.property';
     var enabled = true;
     var writes = 0;
+    var reconnects = 0;
     var reads = 0;
     var value = 35;
     var revision = 1;
@@ -22,9 +23,10 @@ void main() {
       MaterialApp(
         builder: (context, child) => LegacyMaterialTheme(child: child!),
         home: Scaffold(
-          body: RuntimeProperties(
+          body: RuntimeApp(
             realm: 'test',
             appId: appId,
+            allowReconnect: () => reconnects++,
             connect: () => (
               capabilities: () async => [
                 {
@@ -103,7 +105,9 @@ void main() {
     expect(writes, 1);
     expect(find.byType(legacy.Slider), findsNothing);
     enabled = true;
+    expect(reconnects, 0);
     await tester.tap(find.text('Control unavailable. Retry'));
+    expect(reconnects, 1);
     await tester.pumpAndSettle();
     expect(find.text('Allow once'), findsOneWidget);
 

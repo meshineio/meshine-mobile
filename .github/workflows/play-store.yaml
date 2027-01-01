@@ -46,7 +46,7 @@ jobs:
       - name: Install dependencies
         run: make install
 
-      - name: Prepare the internal Resource Monitor pilot
+      - name: Prepare the internal runtime build
         if: env.TRACK == 'internal'
         run: |
           rustup target add aarch64-linux-android

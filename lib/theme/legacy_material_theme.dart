@@ -43,6 +43,3 @@ class LegacyMaterialTheme extends StatelessWidget {
     );
   }
 }
-
-/// Runtime sliders need an ink surface from the same library as the renderer.
-Widget legacyMaterialSurface(Widget child) => legacy.Material(type: legacy.MaterialType.transparency, child: child);

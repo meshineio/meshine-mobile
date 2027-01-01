@@ -7,10 +7,15 @@ import 'package:meshine_runtime/property_app.dart';
 import 'package:meshine_runtime/runtime_session.dart';
 
 import '../core/app_foreground.dart';
-import '../theme/legacy_material_theme.dart';
 
-class RuntimeProperties extends StatefulWidget {
-  const RuntimeProperties({super.key, required this.realm, required this.appId, required this.connect});
+class RuntimeApp extends StatefulWidget {
+  const RuntimeApp({
+    super.key,
+    required this.realm,
+    required this.appId,
+    required this.connect,
+    required this.allowReconnect,
+  });
 
   final String realm;
   final String appId;
@@ -18,11 +23,14 @@ class RuntimeProperties extends StatefulWidget {
   /// Called each time the app opens, so a retry uses the current connection.
   final PropertyHost Function() connect;
 
+  /// Called when the user retries, so it can undo their own disconnect.
+  final VoidCallback allowReconnect;
+
   @override
-  State<RuntimeProperties> createState() => _RuntimePropertiesState();
+  State<RuntimeApp> createState() => _RuntimeAppState();
 }
 
-class _RuntimePropertiesState extends State<RuntimeProperties> {
+class _RuntimeAppState extends State<RuntimeApp> {
   final _foreground = AppForeground.instance.isForeground;
   PropertyApp? _app;
   PropertyAppState _state = const PropertyLoading();
@@ -31,7 +39,7 @@ class _RuntimePropertiesState extends State<RuntimeProperties> {
   void initState() {
     super.initState();
     _foreground.addListener(_onForegroundChanged);
-    _open();
+    if (_foreground.value) _open();
   }
 
   @override
@@ -63,20 +71,29 @@ class _RuntimePropertiesState extends State<RuntimeProperties> {
     return switch (_state) {
       PropertyLoading() => const Center(child: CircularProgressIndicator()),
       PropertyFailed() => Center(
-        child: FilledButton(onPressed: _open, child: const Text('Control unavailable. Retry')),
+        child: FilledButton(
+          onPressed: () {
+            widget.allowReconnect();
+            _open();
+          },
+          child: const Text('Control unavailable. Retry'),
+        ),
       ),
-      PropertyConsent(:final capability, :final allow) => Padding(
+      PropertyConsent(:final capability, :final allow, :final writable) => Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
           children: [
-            Text('Allow ${widget.appId} to read and change $capability on ${widget.realm} while this screen is open?'),
+            Text(
+              'Allow ${widget.appId} to ${writable ? 'read and change' : 'read'} $capability on ${widget.realm} '
+              'while this screen is open?',
+            ),
             FilledButton(onPressed: allow, child: const Text('Allow once')),
           ],
         ),
       ),
       PropertyReady(:final tree, :final send) => SingleChildScrollView(
         padding: const EdgeInsets.all(16),
-        child: legacyMaterialSurface(RuntimeTree(tree: tree, onCommand: send)),
+        child: RuntimeTree(tree: tree, onCommand: send),
       ),
     };
   }
