@@ -1,17 +1,18 @@
 import 'dart:ffi';
 import 'dart:io';
 
-import 'package:app_engine/meshine.dart';
-import 'package:app_engine/resource_monitor.dart';
-import 'package:app_engine/runtime_session.dart';
+import 'package:deskconn_mobile_app/core/runtime/meshine.dart';
+import 'package:deskconn_mobile_app/core/runtime/resource_monitor.dart';
+import 'package:meshine_runtime/runtime_session.dart';
 import 'package:app_engine/runtime_tree.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../core/constants.dart';
 
 class RuntimeMonitor extends StatefulWidget {
-  const RuntimeMonitor({super.key, required this.call, required this.read});
+  const RuntimeMonitor({super.key, required this.call, required this.read, required this.allowReconnect});
 
+  final VoidCallback allowReconnect;
   final Future<Object?> Function(String, List<String>) call;
   final Future<Object?> Function(String, Map<String, dynamic>) read;
 
@@ -93,7 +94,13 @@ class _RuntimeMonitorState extends State<RuntimeMonitor> {
   Widget build(BuildContext context) {
     if (_failed) {
       return Center(
-        child: FilledButton(onPressed: _load, child: const Text('Retry loading Resource Monitor')),
+        child: FilledButton(
+          onPressed: () {
+            widget.allowReconnect();
+            _load();
+          },
+          child: const Text('Retry loading Resource Monitor'),
+        ),
       );
     }
     if (_unavailable) return const Center(child: Text('Resource Monitor unavailable'));
