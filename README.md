@@ -74,3 +74,48 @@ The ARM64 APK is written to
 `build/app/outputs/flutter-apk/app-release.apk`. See
 [Android build and signing](docs/development.md#android) before distributing it,
 and [testing](docs/testing.md) for backend interoperability tests.
+
+## Resource Monitor pilot
+
+Use a trusted test desktop. The build flag grants the enabled manifest named
+`runtime-system` read-only access to process counts and up to 20 process names,
+PIDs and memory sizes while the built-in Resource Monitor is enabled. Other
+manifests use the existing renderer.
+
+Create a directory containing this `app.yaml` and a `main.yaml` made by putting
+`id: main` on its own line before the contents of
+[system.yaml](https://github.com/meshineio/meshine-app-runtime/blob/6ddab6161f32e26c55f62f52f8827d70e20ff8f6/runtime/examples/system.yaml).
+
+```yaml
+app: {id: runtime-system, name: Resource Monitor Pilot}
+api: {key_exchange: com.deskconn.key.exchange}
+entry_screen: main
+screens: [main.yaml]
+uses: {system: io.meshine.system/1}
+```
+
+Run `desk app register <machine> <directory>` as an owner or admin and open
+**Resource Monitor Pilot** in the client. Remove it with
+`desk app unregister <machine> runtime-system`.
+Close and reopen the panel after replacing its registered manifest.
+
+Run `flutter pub get` first. The build script requires Python 3 and Rust.
+For Android arm64, set `ANDROID_NDK_HOME` to the NDK directory.
+
+```sh
+rustup target add aarch64-linux-android
+flutter run --dart-define=MESHINE_RUNTIME=true
+```
+
+Gradle builds the pinned Rust library automatically for flagged builds.
+
+For a physical iOS device on macOS, use `rustup target add aarch64-apple-ios`
+and `sh tool/build-runtime.sh ios` before the same Flutter command. Remove
+`ios/Flutter/Runtime.xcconfig` before building for the simulator. Xcode rebuilds the library for flagged builds.
+
+Run the native widget test on Linux with mock desktop calls.
+
+```sh
+sh tool/build-runtime.sh test
+flutter test --dart-define=MESHINE_RUNTIME_LIBRARY="$PWD/build/meshine-runtime/debug/libmeshine_runtime.so" integration/runtime_monitor_test.dart
+```

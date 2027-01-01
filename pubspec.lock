@@ -45,9 +45,9 @@ packages:
     dependency: "direct main"
     description:
       path: "packages/renderer-dart"
-      ref: main
-      resolved-ref: "038178f3586e01aaafb6fb81f3ea819d77373a22"
-      url: "https://github.com/xconnio/deskconn-app-engine"
+      ref: "6ddab6161f32e26c55f62f52f8827d70e20ff8f6"
+      resolved-ref: "6ddab6161f32e26c55f62f52f8827d70e20ff8f6"
+      url: "https://github.com/meshineio/meshine-app-runtime.git"
     source: git
     version: "0.1.0"
   app_settings:
