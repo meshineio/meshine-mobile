@@ -15,6 +15,20 @@ import 'package:deskconn_mobile_app/core/wamp/file_stream_service.dart';
 import 'models.dart';
 import 'share_links.dart';
 
+/// Whether [error] is a desktop saying a path isn't there, Windows ones included.
+bool isMissingPathError(Object error) {
+  final text = error.toString().toLowerCase();
+  return text.contains('no such file') ||
+      text.contains('cannot find the file') ||
+      text.contains('cannot find the path');
+}
+
+/// What an upload's destination is before it starts.
+enum _UploadTarget { none, file, folder, unknown }
+
+// What a stopped upload already sent may still be on its way ahead of the delete.
+const Duration _cleanUpTimeout = Duration(seconds: 30);
+
 class FileExplorerController {
   final Session session;
   final String realm;
@@ -256,9 +270,12 @@ class FileExplorerController {
         mode: mode,
         onProgress: onProgress,
         cancelled: () => (cancelled?.call() ?? false) || disconnected(),
+        deleteIfFailed: stopOnDisconnect,
       );
-    } catch (_) {
-      if (disconnected()) throw const TransferCancelled();
+    } catch (error) {
+      if (disconnected() && error is! TransferCancelled) {
+        throw TransferCancelled(note: error is UploadFailed ? error.note : null);
+      }
       rethrow;
     } finally {
       running.remove(done.future);
@@ -271,6 +288,16 @@ class FileExplorerController {
   /// Completes once the uploads to [realm] have ended and cleaned up.
   static Future<void> uploadsEnded(String realm) => Future.wait([...?_uploads[realm]]);
 
+  Future<_UploadTarget> _uploadTarget(String path) async {
+    try {
+      final found = await stat(path);
+      if (found.isSymlink) return _UploadTarget.unknown;
+      return found.isDir ? _UploadTarget.folder : _UploadTarget.file;
+    } catch (e) {
+      return isMissingPathError(e) ? _UploadTarget.none : _UploadTarget.unknown;
+    }
+  }
+
   Future<void> _upload(
     String localFilePath,
     String remoteDir, {
@@ -278,6 +305,7 @@ class FileExplorerController {
     int? mode,
     void Function(int sent, int total)? onProgress,
     bool Function()? cancelled,
+    required bool deleteIfFailed,
   }) async {
     final fs = _fs;
     final file = File(localFilePath);
@@ -293,31 +321,60 @@ class FileExplorerController {
       file: fileName,
       notifyWhenDone: true,
     );
-    // An upload keeps the desktop connected even if the user leaves the app meanwhile.
-    try {
-      await BackgroundWork.instance.track(
-        work,
-        () => fs.uploadFile(
-          localFilePath,
-          remoteDir,
-          remoteName: name,
-          mode: mode ?? 420,
-          onProgress: (sent, total) {
-            if (total > 0) BackgroundWork.instance.update(work.id, done: sent, total: total);
-            onProgress?.call(sent, total);
-          },
-          cancelled: cancelled,
-        ),
-      );
-    } on TransferCancelled {
-      // A file of the same name that was there is gone either way: the desktop emptied it as the
-      // upload began.
+    var existing = _UploadTarget.unknown;
+    bool? created;
+
+    /// Deletes what a stopped upload wrote, and returns what to tell the user about it, if anything.
+    /// Deleting is by name, and takes a folder with all that's in it: only what's known to be the file.
+    Future<String?> cleanUp() async {
+      final confirmed = created;
+      if (confirmed == null) return null;
+      final before = existing;
+      // The desktop has made the file, so a file there now is it.
+      if (confirmed && before == _UploadTarget.unknown) existing = await _uploadTarget(remoteFilePath);
+      final ours = existing == _UploadTarget.none || (existing == _UploadTarget.file && confirmed);
+      if (!ours) return UploadFailed.partLeft;
       try {
-        await delete(remoteFilePath);
-      } catch (_) {
-        // Left part written: the user sees it, and can delete it, in Files.
+        await delete(remoteFilePath, timeout: _cleanUpTimeout);
+      } catch (e) {
+        // Not there yet, if the desktop hasn't answered: it may still make it.
+        if (!confirmed || !isMissingPathError(e)) return UploadFailed.partLeft;
       }
-      rethrow;
+      return before == _UploadTarget.file ? UploadFailed.replacedFileGone : null;
+    }
+
+    // An upload keeps the desktop connected even if the user leaves the app meanwhile, from before it
+    // first asks the desktop anything until it has cleaned up.
+    try {
+      await BackgroundWork.instance.track(work, () async {
+        if (deleteIfFailed) {
+          existing = await UploadWatch(
+            stallTimeout: DeskconnConfig.callTimeout,
+            stopped: () => (cancelled?.call() ?? false) ? const TransferCancelled() : null,
+          ).wait(_uploadTarget(remoteFilePath));
+          if (existing == _UploadTarget.folder) throw UploadNameIsFolder(fileName);
+        }
+        try {
+          await fs.uploadFile(
+            localFilePath,
+            remoteDir,
+            remoteName: name,
+            mode: mode ?? 420,
+            onCreated: (confirmed) => created = confirmed,
+            onProgress: (sent, total) {
+              if (total > 0) BackgroundWork.instance.update(work.id, done: sent, total: total);
+              onProgress?.call(sent, total);
+            },
+            cancelled: cancelled,
+          );
+        } on TransferCancelled {
+          throw TransferCancelled(note: await cleanUp());
+        } catch (error) {
+          final note = deleteIfFailed ? await cleanUp() : null;
+          if (note == null) rethrow;
+          throw UploadFailed(error, note);
+        }
+      });
     } finally {
       _invalidateCache(remoteFilePath);
     }
@@ -333,8 +390,8 @@ class FileExplorerController {
     _invalidateCache(newPath);
   }
 
-  Future<void> delete(String path) async {
-    await _callEncrypted(DeskconnProcedures.deskconndFileDelete, {'path': path});
+  Future<void> delete(String path, {Duration timeout = DeskconnConfig.callTimeout}) async {
+    await _callEncrypted(DeskconnProcedures.deskconndFileDelete, {'path': path}, timeout: timeout);
     _invalidateCache(path);
   }
 
@@ -369,9 +426,13 @@ class FileExplorerController {
     await session.call(shareRemoveProcedure, args: [id]).timeout(DeskconnConfig.callTimeout);
   }
 
-  Future<void> _callEncrypted(String procedure, Map<String, dynamic> payload) => _withKeys((encryption) async {
+  Future<void> _callEncrypted(
+    String procedure,
+    Map<String, dynamic> payload, {
+    Duration timeout = DeskconnConfig.callTimeout,
+  }) => _withKeys((encryption) async {
     final encrypted = encryption.encrypt(utf8.encode(jsonEncode(payload)));
-    await session.call(procedure, args: [encrypted]).timeout(DeskconnConfig.callTimeout);
+    await session.call(procedure, args: [encrypted]).timeout(timeout);
   });
 
   Uint8List _coerceBytes(dynamic raw) {

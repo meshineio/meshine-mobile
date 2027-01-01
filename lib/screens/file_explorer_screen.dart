@@ -1111,22 +1111,26 @@ class _FileExplorerScreenState extends State<FileExplorerScreen> {
     final messenger = ScaffoldMessenger.of(context);
     final dialog = TransferDialog(Navigator.of(context, rootNavigator: true), title: picked.name, action: 'Uploading')
       ..show();
+    var changed = false;
     try {
       // Keeps the desktop connected even if the user leaves the app meanwhile, and deletes what
       // it wrote if cancelled.
       await controller.upload(localPath, remotePath, onProgress: dialog.update, cancelled: () => dialog.cancelled);
       dialog.close();
+      changed = true;
       messenger.showSnackBar(SnackBar(content: Text('${picked.name} uploaded')));
-      if (mounted) {
-        _invalidateCacheFor(remotePath);
-        _loadPath(remotePath);
-      }
-    } on TransferCancelled {
+    } on TransferCancelled catch (e) {
       dialog.close();
+      changed = e.note != null;
+      if (changed) messenger.showSnackBar(SnackBar(content: Text('Upload cancelled. ${e.note}')));
     } catch (e) {
       dialog.close();
+      changed = e is UploadFailed;
       if (mounted) _showErrorSnackBar(fileErrorMessage(e, 'Could not upload.'));
     }
+    if (!mounted || !changed) return;
+    _invalidateCacheFor(remotePath);
+    if (_currentBrowse?.path == remotePath) _loadPath(remotePath);
   }
 
   void _showOpenWithDialog(FileEntry entry) {
@@ -1254,9 +1258,11 @@ class _FileExplorerScreenState extends State<FileExplorerScreen> {
 
 /// [fallback], followed by why a file operation failed when the desktop says.
 String fileErrorMessage(Object error, String fallback) {
+  if (error is UploadNameIsFolder) return '$fallback $error';
+  if (error is UploadFailed) return '${fileErrorMessage(error.cause, fallback)} ${error.note}';
   final raw = error.toString().toLowerCase();
   if (raw.contains('permission denied')) return '$fallback Permission denied.';
-  if (raw.contains('no such file')) return '$fallback It no longer exists.';
+  if (isMissingPathError(error)) return '$fallback It no longer exists.';
   if (raw.contains('file exists')) return '$fallback A file with that name already exists.';
   if (raw.contains('no space left')) return '$fallback The desktop is out of disk space.';
   return DeskconnErrorMapper.messageFor(error, fallback: fallback);

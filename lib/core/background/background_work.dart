@@ -4,10 +4,37 @@ import 'package:flutter/foundation.dart';
 
 /// A transfer stopped because the user cancelled it.
 class TransferCancelled implements Exception {
-  const TransferCancelled();
+  const TransferCancelled({this.note});
+
+  /// What the user should know it did to the file on the machine, if anything.
+  final String? note;
 
   @override
   String toString() => 'Cancelled';
+}
+
+/// An upload was refused: a folder on the machine has the file's name.
+class UploadNameIsFolder implements Exception {
+  const UploadNameIsFolder(this.name);
+
+  final String name;
+
+  @override
+  String toString() => 'A folder named $name is already there.';
+}
+
+/// An upload failed for [cause], and did to the file on the machine what [note] says.
+class UploadFailed implements Exception {
+  const UploadFailed(this.cause, this.note);
+
+  static const partLeft = 'A partly written copy may be left on the machine.';
+  static const replacedFileGone = 'The file it was replacing is gone.';
+
+  final Object cause;
+  final String note;
+
+  @override
+  String toString() => '$cause. $note';
 }
 
 /// What a piece of [BackgroundWork] is.

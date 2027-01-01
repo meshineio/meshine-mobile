@@ -155,6 +155,13 @@ class RPCByteStream {
 
   Future<void> writeAll(Uint8List bytes) => _stream.writeAll(bytes);
 
+  /// Closes it at once, where [close] first waits for the desktop to have it all.
+  Future<void> abort() {
+    final closed = _stream.close();
+    _closing ??= closed;
+    return closed;
+  }
+
   Future<void> close() => _closing ??= () async {
     try {
       await _stream.writeEof();

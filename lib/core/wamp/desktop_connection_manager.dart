@@ -1,3 +1,4 @@
+import 'package:deskconn_mobile_app/core/background/background_work.dart';
 import 'package:deskconn_mobile_app/core/app_foreground.dart';
 import 'dart:async';
 
@@ -955,7 +956,8 @@ class DesktopConnectionManager {
   }
 
   bool isDeadSessionError(Session session, Object error) {
-    return !(session.isConnected() && error is! TimeoutException);
+    final cause = error is UploadFailed ? error.cause : error;
+    return !(session.isConnected() && cause is! TimeoutException);
   }
 
   Future<DesktopConnection> reacquire({

@@ -16,29 +16,89 @@ class FileStreamRangeResult {
   final Stream<Uint8List> chunks;
 }
 
-const int _parallelChunkSize = 4 * 1024 * 1024;
+// Confirmed one by one, and the connection may buffer all that's in flight: they start small, so a
+// slow connection confirms one well within the stall timeout, and grow while they are confirmed fast.
+const int _minUploadChunkSize = 256 * 1024;
+const int _maxUploadChunkSize = 512 * 1024;
+const Duration _fastUploadChunk = Duration(seconds: 2);
+const int _uploadAttempts = 3;
+const Duration _uploadStallTimeout = Duration(seconds: 30);
+const Duration _uploadRetryDelay = Duration(seconds: 1);
 const int _downloadChunkSize = 1024 * 1024;
 const int _defaultParallelWorkers = 4;
 const int _wireChunkSize = 64 * 1024;
 const Duration _requestTimeout = Duration(seconds: 15);
+
+/// The desktop refused a request: asking again gets the same answer.
+class _RemoteFileError extends StateError {
+  _RemoteFileError(super.message);
+}
+
+/// Gives up on an upload's steps once [stopped] returns an error, or nothing in the whole upload has
+/// moved for [stallTimeout], times the step's patience.
+class UploadWatch {
+  UploadWatch({required this.stallTimeout, required this.stopped});
+
+  final Duration stallTimeout;
+  final Object? Function() stopped;
+  final _clock = Stopwatch()..start();
+  var _lastMove = Duration.zero;
+
+  void moved() => _lastMove = _clock.elapsed;
+
+  Future<T> wait<T>(Future<T> step, {double patience = 1}) {
+    final limit = stallTimeout * patience;
+    final result = Completer<T>();
+    final began = _clock.elapsed;
+    final timer = Timer.periodic(const Duration(milliseconds: 200), (timer) {
+      final since = _lastMove > began ? _lastMove : began;
+      final error =
+          stopped() ?? (_clock.elapsed - since >= limit ? TimeoutException('The upload stalled', limit) : null);
+      if (error == null) return;
+      timer.cancel();
+      if (!result.isCompleted) result.completeError(error);
+    });
+    step.then(
+      (value) {
+        timer.cancel();
+        if (result.isCompleted) return;
+        moved();
+        result.complete(value);
+      },
+      onError: (Object error, StackTrace stack) {
+        timer.cancel();
+        if (!result.isCompleted) result.completeError(error, stack);
+      },
+    );
+    return result.future;
+  }
+}
 
 class _FileStreamChannel {
   _FileStreamChannel(this._stream);
 
   final RPCFeatureStream _stream;
 
-  static Future<_FileStreamChannel> open(Session session, String operation) async => _FileStreamChannel(
+  static Future<_FileStreamChannel> open(
+    Session session,
+    String operation, {
+    Future<Uint8List> Function(Future<Uint8List> key)? wait,
+  }) async => _FileStreamChannel(
     await RPCFeatureStream.open(
       session,
       'com.deskconn.file.stream.$operation',
       input: operation == 'init' || operation == 'write',
+      wait: wait,
     ),
   );
 
-  Future<Map<String, dynamic>> _response() async {
-    final bytes = await _stream.readEncrypted().timeout(_requestTimeout);
+  Future<Map<String, dynamic>> _response() async => _parse(await _stream.readEncrypted().timeout(_requestTimeout));
+
+  Map<String, dynamic> _parse(Uint8List bytes) {
     final response = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
-    if (response['ok'] != true) throw StateError(response['error'] as String? ?? 'Remote file operation failed');
+    if (response['ok'] != true) {
+      throw _RemoteFileError(response['error'] as String? ?? 'Remote file operation failed');
+    }
     return response;
   }
 
@@ -79,8 +139,35 @@ class _FileStreamChannel {
     }
   }
 
-  Future<void> writeChunk(String path, String relPath, int offset, Uint8List data) async {
-    await request({
+  /// Has the desktop make the file, at its full size.
+  Future<void> create(
+    String path,
+    String relPath,
+    int size,
+    int mode,
+    Future<T> Function<T>(Future<T> step) wait,
+  ) async {
+    final request = {
+      'op': 'init',
+      'path': path,
+      'entries': [
+        {'rel_path': relPath, 'size': size, 'mode': mode, 'is_dir': false},
+      ],
+      'source_is_dir': false,
+      'target_is_dir_hint': false,
+    };
+    await wait(_stream.writeEncrypted(utf8.encode(jsonEncode(request))));
+    _parse(await wait(_stream.readEncrypted()));
+  }
+
+  Future<void> writeChunk(
+    String path,
+    String relPath,
+    int offset,
+    Uint8List data,
+    Future<T> Function<T>(Future<T> step) wait,
+  ) async {
+    final request = {
       'op': 'write',
       'path': path,
       'rel_path': relPath,
@@ -88,20 +175,41 @@ class _FileStreamChannel {
       'length': data.length,
       'source_is_dir': false,
       'target_is_dir_hint': false,
-    });
+    };
+    await wait(_stream.writeEncrypted(utf8.encode(jsonEncode(request))));
+    _parse(await wait(_stream.readEncrypted()));
     for (var offset = 0; offset < data.length; offset += _wireChunkSize) {
-      await _stream.writeEncrypted(data.sublist(offset, min(offset + _wireChunkSize, data.length)));
+      await wait(_stream.writeEncrypted(data.sublist(offset, min(offset + _wireChunkSize, data.length))));
     }
-    await _response();
+    _parse(await wait(_stream.readEncrypted()));
   }
 
   Future<void> close() => _stream.close();
+
+  /// Closes it once all it carried is confirmed, so failing to is no matter.
+  Future<void> closeQuietly() async {
+    try {
+      await close().timeout(const Duration(seconds: 5));
+    } catch (_) {
+      await abort();
+    }
+  }
+
+  /// Closes it without waiting for the desktop, or for what the connection has yet to send.
+  Future<void> abort() async {
+    try {
+      await _stream.abort();
+    } catch (_) {}
+  }
 }
 
 class FileStreamService {
-  FileStreamService(this._session);
+  FileStreamService(this._session, {this.uploadStallTimeout = _uploadStallTimeout});
 
   final Session _session;
+
+  /// How long an upload may go with nothing moving before the chunks in flight are sent again.
+  final Duration uploadStallTimeout;
 
   Future<_FileStreamChannel> _openChannel(String operation) => _FileStreamChannel.open(_session, operation);
 
@@ -196,16 +304,19 @@ class FileStreamService {
   }
 
   /// Uploads [localPath] into [remoteDir], as [remoteName] (by default its own name), with [mode]
-  /// (by default 0644) if the file is new.
+  /// (by default 0644) if the file is new. [onCreated] is called once the desktop has made the file,
+  /// at its full size and empty of any earlier contents: from then on, failing leaves it part written.
+  /// It is given false if the desktop was asked to but never answered, so it may have.
   Future<void> uploadFile(
     String localPath,
     String remoteDir, {
     String? remoteName,
     int mode = 420,
     int numWorkers = _defaultParallelWorkers,
+    void Function(bool confirmed)? onCreated,
     void Function(int sent, int total)? onProgress,
-    // Asked between chunks: once true, the upload stops with TransferCancelled, leaving the file
-    // on the desktop part written (see FileExplorerController.upload).
+    // Asked throughout: once true, the upload stops with TransferCancelled, leaving the file on the
+    // desktop part written (see FileExplorerController.upload).
     bool Function()? cancelled,
   }) async {
     final file = File(localPath);
@@ -213,20 +324,33 @@ class FileStreamService {
     final fileName = remoteName ?? localPath.split('/').last;
     final remotePath = remoteDir.isEmpty || remoteDir == '/' ? '/$fileName' : '$remoteDir/$fileName';
 
-    final initChannel = await _openChannel('init');
-    try {
-      await initChannel.request({
-        'op': 'init',
-        'path': remotePath,
-        'entries': [
-          {'rel_path': fileName, 'size': size, 'mode': mode, 'is_dir': false},
-        ],
-        'source_is_dir': false,
-        'target_is_dir_hint': false,
+    Object? workerError;
+    final watch = UploadWatch(
+      stallTimeout: uploadStallTimeout,
+      stopped: () => workerError ?? ((cancelled?.call() ?? false) ? const TransferCancelled() : null),
+    );
+
+    Future<_FileStreamChannel> open(String operation, {double patience = 1}) {
+      final opening = _FileStreamChannel.open(_session, operation, wait: (key) => watch.wait(key, patience: patience));
+      return watch.wait(opening, patience: patience).catchError((Object error) {
+        opening.then((late) => late.abort()).ignore();
+        throw error;
       });
-    } finally {
-      await initChannel.close();
     }
+
+    final initChannel = await open('init');
+    try {
+      await initChannel.create(remotePath, fileName, size, mode, watch.wait);
+    } on _RemoteFileError {
+      unawaited(initChannel.closeQuietly());
+      rethrow;
+    } catch (_) {
+      await initChannel.abort();
+      onCreated?.call(false);
+      rethrow;
+    }
+    unawaited(initChannel.closeQuietly());
+    onCreated?.call(true);
     if (cancelled?.call() ?? false) throw const TransferCancelled();
 
     if (size == 0) {
@@ -234,34 +358,75 @@ class FileStreamService {
       return;
     }
 
-    final offsets = <int>[for (var off = 0; off < size; off += _parallelChunkSize) off];
-    var nextIndex = 0;
+    var nextOffset = 0;
+    var chunkSize = _minUploadChunkSize;
     var totalSent = 0;
-    Object? workerError;
 
     Future<void> runWorker() async {
-      final worker = await _openChannel('write');
+      _FileStreamChannel? worker;
       final raf = await file.open();
+
+      // What fails is sent again on a new stream, in small pieces: each is written at its offset, so
+      // twice does no harm.
+      Future<void> send(int offset, Uint8List data) async {
+        var done = 0;
+        var pieceSize = data.length;
+        for (var attempt = 1; done < data.length;) {
+          // What was sent before still takes its share of a slow connection, so each try waits longer.
+          final patience = 1 + (attempt - 1) / 2;
+          try {
+            final channel = worker ??= await open('write', patience: patience);
+            final piece = Uint8List.sublistView(data, done, min(done + pieceSize, data.length));
+            await channel.writeChunk(
+              remotePath,
+              fileName,
+              offset + done,
+              piece,
+              <T>(step) => watch.wait<T>(step, patience: patience),
+            );
+            done += piece.length;
+            attempt = 1;
+            totalSent += piece.length;
+            onProgress?.call(totalSent, size);
+          } catch (error) {
+            await worker?.abort();
+            worker = null;
+            final stop = watch.stopped();
+            if (stop != null) throw stop;
+            if (error is _RemoteFileError || attempt++ >= _uploadAttempts) rethrow;
+            pieceSize = chunkSize = _minUploadChunkSize;
+            await Future<void>.delayed(_uploadRetryDelay);
+          }
+        }
+      }
+
       try {
         while (workerError == null) {
           // Done first: cancelled as the last chunk arrived, the transfer has finished.
-          if (nextIndex >= offsets.length) return;
+          if (nextOffset >= size) break;
           if (cancelled?.call() ?? false) throw const TransferCancelled();
-          final offset = offsets[nextIndex++];
-          final length = min(_parallelChunkSize, size - offset);
+          final offset = nextOffset;
+          final length = min(chunkSize, size - offset);
+          nextOffset += length;
           await raf.setPosition(offset);
           final data = await raf.read(length);
-          await worker.writeChunk(remotePath, fileName, offset, data);
-          totalSent += data.length;
-          onProgress?.call(totalSent, size);
+          if (data.length != length) throw StateError('The file changed while it was uploaded');
+          final took = Stopwatch()..start();
+          await send(offset, data);
+          if (length == chunkSize && took.elapsed < _fastUploadChunk) {
+            chunkSize = min(chunkSize * 2, _maxUploadChunkSize);
+          }
         }
+        await worker?.closeQuietly();
+      } catch (_) {
+        await worker?.abort();
+        rethrow;
       } finally {
         await raf.close();
-        await worker.close();
       }
     }
 
-    final workerCount = min(numWorkers, offsets.length);
+    final workerCount = min(numWorkers, (size / _minUploadChunkSize).ceil());
     await Future.wait(List.generate(workerCount, (_) => runWorker().catchError((Object e) => workerError ??= e)));
 
     if (workerError != null) throw workerError!;

@@ -12,23 +12,29 @@ class RPCFeatureStream {
   final Encryption _encryption;
   Future<void> _writes = Future.value();
 
-  static Future<RPCFeatureStream> open(Session session, String procedure, {bool input = false}) async {
+  /// [wait] decides how long to wait for the desktop's key, by default 15 seconds.
+  static Future<RPCFeatureStream> open(
+    Session session,
+    String procedure, {
+    bool input = false,
+    Future<Uint8List> Function(Future<Uint8List> key)? wait,
+  }) async {
     final stream = await session.openRPCStream(procedure, input: input);
     final result = RPCFeatureStream._(stream, await Encryption.create());
     try {
       await result.writeFrame(
         utf8.encode(jsonEncode({'public_key': base64Encode(result._encryption.clientPublicKey)})),
       );
-      final key =
-          jsonDecode(utf8.decode(await result.readFrame().timeout(const Duration(seconds: 15))))
-              as Map<String, dynamic>;
+      final key = jsonDecode(utf8.decode(await (wait ?? _withinTimeout)(result.readFrame()))) as Map<String, dynamic>;
       await result._encryption.acceptServerKey([...utf8.encode('KEY:'), ...base64Decode(key['public_key'] as String)]);
       return result;
     } catch (_) {
-      await stream.close();
+      await (wait == null ? stream.close() : stream.abort());
       rethrow;
     }
   }
+
+  static Future<Uint8List> _withinTimeout(Future<Uint8List> key) => key.timeout(const Duration(seconds: 15));
 
   Future<Uint8List> readFrame() async {
     final header = await _stream.readExact(4);
@@ -57,4 +63,6 @@ class RPCFeatureStream {
   Future<void> writeEnvelope(int kind, List<int> payload) => writeFrame([kind, ..._encryption.encrypt(payload)]);
 
   Future<void> close() => _stream.close();
+
+  Future<void> abort() => _stream.abort();
 }
