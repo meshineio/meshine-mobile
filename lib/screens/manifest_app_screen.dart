@@ -4,9 +4,9 @@ import 'dart:typed_data';
 
 import 'package:app_engine/app_engine.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:meshine_runtime/property_app.dart';
 
 import 'package:deskconn_mobile_app/core/constants.dart';
-import 'package:deskconn_mobile_app/core/errors/deskconn_error_mapper.dart';
 import 'package:deskconn_mobile_app/core/terminal/terminal_background_service.dart';
 import 'package:deskconn_mobile_app/core/wamp/core_client.dart';
 import 'package:deskconn_mobile_app/core/wamp/desktop_connection_manager.dart';
@@ -125,140 +125,44 @@ Future<Session> _desktopSession(DesktopSessionLaunchConfig config) async {
   return connection.session;
 }
 
+/// Opens manifest app [app] in the shared runtime.
 class ManifestAppScreen extends StatelessWidget {
-  const ManifestAppScreen({super.key, required this.config, required this.app, required this.capabilities});
+  const ManifestAppScreen({super.key, required this.config, required this.app});
 
   final DesktopSessionLaunchConfig config;
   final ManifestAppEntry app;
-  final Map<String, bool> capabilities;
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: Text(app.name)),
-      body: ManifestAppView(config: config, appId: app.id, capabilities: capabilities),
+      body: RuntimeApp(
+        realm: config.realm,
+        appId: app.id,
+        allowReconnect: () => DesktopConnectionManager().allowReconnect(config.realm),
+        connect: _connect,
+      ),
     );
   }
-}
 
-/// Fetches manifest app [appId] from the desktop and renders its entry screen, in the shared
-/// runtime if it uses services.
-class ManifestAppView extends StatefulWidget {
-  const ManifestAppView({super.key, required this.config, required this.appId, required this.capabilities});
-
-  final DesktopSessionLaunchConfig config;
-  final String appId;
-  final Map<String, bool> capabilities;
-
-  @override
-  State<ManifestAppView> createState() => _ManifestAppViewState();
-}
-
-class _ManifestAppViewState extends State<ManifestAppView> {
-  ManifestApp? _app;
-  Map<String, dynamic> _context = const {};
-  ManifestCaller? _caller;
-  ManifestFileLoader? _loadFile;
-  String? _error;
-  bool _usesRuntime = false;
-
-  @override
-  void initState() {
-    super.initState();
-    unawaited(_load());
-  }
-
-  Future<void> _load() async {
-    setState(() => _error = null);
-    try {
-      final session = await _desktopSession(widget.config);
-      final result = await session
-          .call(DeskconnProcedures.deskconndManifestGet, args: [widget.appId])
-          .timeout(DeskconnConfig.callTimeout);
-      final manifest = _plain(result.args.first) as Map<String, dynamic>;
-      if (const bool.fromEnvironment('MESHINE_RUNTIME') && manifest['uses'] is Map) {
-        if (mounted) setState(() => _usesRuntime = true);
-        return;
-      }
-      final app = ManifestApp(manifest);
-      final encryption = SessionEncryption.forKeyExchange(session, app.keyExchange);
-      if (!mounted) return;
-      setState(() {
-        _app = app;
-        _context = {'capabilities': widget.capabilities};
-        _caller = (procedure, arg) => encryption.call(procedure, arg: arg);
-        _loadFile = manifestFileLoader(session, realm: widget.config.realm, appId: widget.appId);
-      });
-    } catch (e) {
-      if (mounted) setState(() => _error = DeskconnErrorMapper.messageFor(e, fallback: 'Could not load this app.'));
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (_usesRuntime) {
-      return RuntimeApp(
-        key: ValueKey((widget.config.realm, widget.appId)),
-        realm: widget.config.realm,
-        appId: widget.appId,
-        allowReconnect: () => DesktopConnectionManager().allowReconnect(widget.config.realm),
-        connect: () {
-          late final session = _desktopSession(widget.config).timeout(DeskconnConfig.callTimeout);
-          return (
-            manifest: () async {
-              final result = await (await session)
-                  .call(DeskconnProcedures.deskconndManifestGet, args: [widget.appId])
-                  .timeout(DeskconnConfig.callTimeout);
-              return _plain(result.args.first);
-            },
-            capabilities: () async =>
-                SessionEncryption.deskconnd(await session)
-                    .call(DeskconnProcedures.deskconndCapabilitiesList)
-                    .timeout(DeskconnConfig.callTimeout),
-            invoke: (keyExchange, procedure, payload) async => SessionEncryption.forKeyExchange(
-              await session,
-              keyExchange,
-            ).call(procedure, arg: payload).timeout(DeskconnConfig.callTimeout),
-          );
-        },
-      );
-    }
-    final error = _error;
-    if (error != null) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(error, textAlign: TextAlign.center),
-              const SizedBox(height: 12),
-              FilledButton(
-                onPressed: () {
-                  DesktopConnectionManager().allowReconnect(widget.config.realm);
-                  unawaited(_load());
-                },
-                child: const Text('Retry'),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    final app = _app;
-    final caller = _caller;
-    if (app == null || caller == null) return const Center(child: CircularProgressIndicator());
-
-    final screen = app.entryScreen;
-    if (screen == null) return const Center(child: Text('The app has no entry screen'));
-    return ManifestScreenView(
-      app: app,
-      screen: screen,
-      context: _context,
-      caller: caller,
-      errorUri: (e) => e is ApplicationError ? e.message : e.toString(),
-      loadFile: _loadFile,
+  PropertyHost _connect() {
+    // Connecting has its own, longer limits.
+    late final session = _desktopSession(config);
+    return (
+      manifest: () async {
+        final result = await (await session)
+            .call(DeskconnProcedures.deskconndManifestGet, args: [app.id])
+            .timeout(DeskconnConfig.callTimeout);
+        return _plain(result.args.first);
+      },
+      capabilities: () async =>
+          SessionEncryption.deskconnd(await session)
+              .call(DeskconnProcedures.deskconndCapabilitiesList)
+              .timeout(DeskconnConfig.callTimeout),
+      invoke: (keyExchange, procedure, payload) async => SessionEncryption.forKeyExchange(
+        await session,
+        keyExchange,
+      ).call(procedure, arg: payload).timeout(DeskconnConfig.callTimeout),
     );
   }
 }

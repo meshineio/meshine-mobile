@@ -28,6 +28,13 @@ jobs:
       - name: Install dependencies
         run: make install
 
+      - name: Prepare the runtime build
+        run: |
+          rustup target add aarch64-linux-android
+          ndk="$ANDROID_HOME/ndk/29.0.14206865"
+          test -x "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang"
+          echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
+
       - name: Decode Keystore
         run: |
           echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 --decode > android/deskconn-release-key.jks

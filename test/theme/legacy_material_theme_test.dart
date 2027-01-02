@@ -10,22 +10,18 @@ import 'package:material_ui/material_ui.dart';
 
 void main() {
   for (final theme in [DeskconnTheme.light(), DeskconnTheme.dark()]) {
-    testWidgets("${theme.brightness.name}: a manifest app's blocks and dialogs use the app's theme", (tester) async {
+    testWidgets("${theme.brightness.name}: a manifest app's dialogs use the app's theme", (tester) async {
       await tester.pumpWidget(
         MaterialApp(
           theme: theme,
           builder: (context, child) => LegacyMaterialTheme(child: child!),
           home: Scaffold(
             body: Center(
-              child: SizedBox.square(
-                dimension: 200,
-                child: ManifestBlockView(
-                  block: const {
-                    'component': {'type': 'button', 'label': 'Shut down', 'confirm': 'Shut down the desktop?'},
-                  },
-                  context: const {},
-                  caller: (procedure, arg) async => null,
-                ),
+              child: RuntimeTree(
+                tree: const {
+                  'Button': {'id': 'off', 'text': 'Shut down', 'disabled': false, 'confirm': 'Shut down the desktop?'},
+                },
+                onCommand: (_) {},
               ),
             ),
           ),
@@ -35,13 +31,6 @@ void main() {
       legacy.Material legacySurface(Type type) => tester.widget<legacy.Material>(
         find.descendant(of: find.byType(type), matching: find.byType(legacy.Material)).first,
       );
-
-      final card = legacySurface(legacy.Card);
-      expect(card.color, theme.cardTheme.color);
-      expect(card.shape, theme.cardTheme.shape);
-      expect(card.elevation, theme.cardTheme.elevation);
-      final label = tester.widget<Text>(find.text('Shut down'));
-      expect(label.style!.color, theme.textTheme.titleSmall!.color);
 
       await tester.tap(find.text('Shut down'));
       await tester.pumpAndSettle();

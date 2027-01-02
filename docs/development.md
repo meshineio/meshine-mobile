@@ -10,8 +10,8 @@ flutter pub get
 ## Native runtime
 
 The app installs `xconn` from pub.dev. Its Dart build hook downloads, verifies,
-and bundles the native runtime, so normal supported-platform builds need
-neither Rust nor an XConn source checkout. The first build needs access to
+and bundles the native runtime, so builds don't need an
+XConn source checkout. The [app runtime](../README.md#runtime-apps) is compiled from Rust. The first build needs access to
 GitHub Releases; subsequent builds can reuse the verified cache.
 
 This app is for Android and iOS, on phones and tablets. The desktop apps live in

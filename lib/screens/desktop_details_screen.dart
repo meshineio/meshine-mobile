@@ -258,7 +258,6 @@ class _DesktopDetailsScreenState extends State<DesktopDetailsScreen>
   String? _previousApp;
   List<String> _launcherOrder = [];
   List<ManifestAppEntry> _manifestApps = [];
-  Map<String, bool> _capabilities = const {};
   Session? _appsWatchSession;
   StreamSubscription<String>? _disconnects;
   StreamSubscription<String>? _userDisconnects;
@@ -589,7 +588,6 @@ class _DesktopDetailsScreenState extends State<DesktopDetailsScreen>
       if (current()) {
         setState(() {
           _manifestApps = apps.manifestApps;
-          _capabilities = apps.capabilities;
         });
       }
     }
@@ -1247,7 +1245,7 @@ class _DesktopDetailsScreenState extends State<DesktopDetailsScreen>
         title: app.name,
         icon: Icons.widgets_outlined,
         iconColor: iconColor,
-        builder: (_, _) => ManifestAppScreen(config: config, app: app, capabilities: _capabilities),
+        builder: (_, _) => ManifestAppScreen(config: config, app: app),
       );
     } catch (e) {
       if (context.mounted) {

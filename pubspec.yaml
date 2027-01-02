@@ -55,12 +55,12 @@ dependencies:
     git:
       url: https://github.com/meshineio/meshine-app-runtime.git
       path: renderers/flutter
-      ref: 984baa41846ccb0f08c75ef4952426001f5a1448
+      ref: 7c90ba610c9ffdf2f3099335e8b39c54ef9d6b9a
   meshine_runtime:
     git:
       url: https://github.com/meshineio/meshine-app-runtime.git
       path: bindings/dart
-      ref: 984baa41846ccb0f08c75ef4952426001f5a1448
+      ref: 7c90ba610c9ffdf2f3099335e8b39c54ef9d6b9a
 
 
   crypto: any
