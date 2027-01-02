@@ -9,7 +9,7 @@ import 'package:material_ui/material_ui.dart';
 /// Flutter's default light one.
 ///
 /// [MaterialUiCompatibilityBridge] carries over only the colours, text styles and localizations,
-/// so the dialog style that app_engine's screens use is added here. Remove this once
+/// so the card and dialog styles that app_engine's screens use are added here. Remove this once
 /// those packages use material_ui.
 class LegacyMaterialTheme extends StatelessWidget {
   const LegacyMaterialTheme({super.key, required this.child});
@@ -19,6 +19,7 @@ class LegacyMaterialTheme extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final card = theme.cardTheme;
     final dialog = theme.dialogTheme;
 
     return MaterialUiCompatibilityBridge(
@@ -26,6 +27,7 @@ class LegacyMaterialTheme extends StatelessWidget {
         builder: (context) => legacy.Theme(
           data: legacy.Theme.of(context).copyWith(
             disabledColor: theme.disabledColor,
+            cardTheme: legacy.CardThemeData(color: card.color, elevation: card.elevation, shape: card.shape),
             dialogTheme: legacy.DialogThemeData(
               backgroundColor: dialog.backgroundColor,
               surfaceTintColor: dialog.surfaceTintColor,

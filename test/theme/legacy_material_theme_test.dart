@@ -10,7 +10,7 @@ import 'package:material_ui/material_ui.dart';
 
 void main() {
   for (final theme in [DeskconnTheme.light(), DeskconnTheme.dark()]) {
-    testWidgets("${theme.brightness.name}: a manifest app's dialogs use the app's theme", (tester) async {
+    testWidgets("${theme.brightness.name}: a manifest app's cards and dialogs use the app's theme", (tester) async {
       await tester.pumpWidget(
         MaterialApp(
           theme: theme,
@@ -19,7 +19,16 @@ void main() {
             body: Center(
               child: RuntimeTree(
                 tree: const {
-                  'Button': {'id': 'off', 'text': 'Shut down', 'disabled': false, 'confirm': 'Shut down the desktop?'},
+                  'Card': [
+                    {
+                      'Button': {
+                        'id': 'off',
+                        'text': 'Shut down',
+                        'disabled': false,
+                        'confirm': 'Shut down the desktop?',
+                      },
+                    },
+                  ],
                 },
                 onCommand: (_) {},
               ),
@@ -31,6 +40,11 @@ void main() {
       legacy.Material legacySurface(Type type) => tester.widget<legacy.Material>(
         find.descendant(of: find.byType(type), matching: find.byType(legacy.Material)).first,
       );
+
+      final card = legacySurface(legacy.Card);
+      expect(card.color, theme.cardTheme.color);
+      expect(card.shape, theme.cardTheme.shape);
+      expect(card.elevation, theme.cardTheme.elevation);
 
       await tester.tap(find.text('Shut down'));
       await tester.pumpAndSettle();
