@@ -7,6 +7,7 @@ import 'package:meshine_runtime/property_app.dart';
 import 'package:meshine_runtime/runtime_session.dart';
 
 import '../core/app_foreground.dart';
+import '../core/errors/deskconn_error_mapper.dart';
 
 class RuntimeApp extends StatefulWidget {
   const RuntimeApp({
@@ -70,15 +71,26 @@ class _RuntimeAppState extends State<RuntimeApp> {
   Widget build(BuildContext context) {
     return switch (_state) {
       PropertyLoading() => const Center(child: CircularProgressIndicator()),
-      PropertyFailed() => Center(
-        child: FilledButton(
-          onPressed: () {
-            widget.allowReconnect();
-            _open();
-          },
-          child: const Text('Control unavailable. Retry'),
+      PropertyFailed(:final error) => Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 12,
+          children: [
+            Text(
+              DeskconnErrorMapper.messageFor(error ?? '', fallback: 'This app is unavailable.'),
+              textAlign: TextAlign.center,
+            ),
+            FilledButton(
+              onPressed: () {
+                widget.allowReconnect();
+                _open();
+              },
+              child: const Text('Retry'),
+            ),
+          ],
         ),
       ),
+      PropertyOutdated() => const Center(child: Text('This app needs updating.')),
       PropertyConsent(:final permission, :final allow) => Padding(
         padding: const EdgeInsets.all(16),
         child: Column(

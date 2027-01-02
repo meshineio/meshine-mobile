@@ -46,8 +46,7 @@ jobs:
       - name: Install dependencies
         run: make install
 
-      - name: Prepare the internal runtime build
-        if: env.TRACK == 'internal'
+      - name: Prepare the runtime build
         run: |
           rustup target add aarch64-linux-android
           ndk="$ANDROID_HOME/ndk/29.0.14206865"
@@ -72,14 +71,9 @@ jobs:
           BASE=$(grep '^version:' pubspec.yaml | sed 's/.*+//')
           BUILD=$((BASE + GITHUB_RUN_NUMBER))
           echo "BUILD=$BUILD" >> "$GITHUB_ENV"
-          flags=()
-          if [[ "$TRACK" == internal ]]; then
-            flags+=(--dart-define=MESHINE_RUNTIME=true)
-          fi
-          flutter build appbundle "${flags[@]}" --no-tree-shake-icons --target-platform android-arm64 --build-number="$BUILD"
+          flutter build appbundle --no-tree-shake-icons --target-platform android-arm64 --build-number="$BUILD"
 
-      - name: Verify the internal bundle contains the runtime
-        if: env.TRACK == 'internal'
+      - name: Verify the bundle contains the runtime
         run: unzip -t build/app/outputs/bundle/release/app-release.aab base/lib/arm64-v8a/libmeshine_runtime.so
 
       - name: Upload to Play Store

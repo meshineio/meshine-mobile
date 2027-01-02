@@ -77,39 +77,29 @@ and [testing](docs/testing.md) for backend interoperability tests.
 
 ## Runtime apps
 
-The build flag opens manifests that declare `uses` in the shared runtime.
-Other manifests use the existing renderer. Each runtime app requires one
-enabled app that provides its services. The client has no code for either
-app. It asks for permission, naming whether the app can only read or also
-make changes, and checks the desktop's current app list before every read
-and write. Backgrounding or closing the screen ends the approval.
+Apps registered as YAML manifests open in the shared
+[app runtime](https://github.com/meshineio/meshine-app-runtime). The client has no code for
+any of them. It asks for permission, naming what the app can read and change, and checks the
+desktop's current app list before every read and write. Backgrounding or closing the screen
+ends the approval.
 
-To try it, enable Audio Volume on a desktop running
-[Remote Control](https://github.com/xconnio/remotecontrol-app), then register
-its `manifests/volume` directory as an owner or admin.
+To try it, register the [widget gallery](https://github.com/meshineio/meshine-app-runtime/tree/main/examples/gallery)
+as an owner or admin, or `examples/remote-control` on a desktop running
+[Remote Control](https://github.com/xconnio/remotecontrol-app).
 
 ```sh
-desk app register <machine> manifests/volume
+desk app register <machine> examples/gallery
 ```
 
-Open **Volume Control** in the client. Remove it with
-`desk app unregister <machine> runtime-volume`.
 Close and reopen the panel after replacing its registered manifest.
 
-Run `flutter pub get` first. The build script requires Python 3 and Rust.
-For Android arm64, set `ANDROID_NDK_HOME` to the NDK directory.
+Android and iOS builds compile the pinned Rust library, which needs Rust and Python 3. Run
+`flutter pub get` first. For Android, also set `ANDROID_NDK_HOME` to the NDK directory and run
+`rustup target add aarch64-linux-android`.
 
-```sh
-rustup target add aarch64-linux-android
-flutter run --dart-define=MESHINE_RUNTIME=true
-```
-
-Gradle builds the pinned Rust library automatically for flagged builds.
-The Play Store workflow enables the runtime only on the internal track.
-
-For a physical iOS device on macOS, use `rustup target add aarch64-apple-ios`
-and `sh tool/build-runtime.sh ios` before the same Flutter command. Remove
-`ios/Flutter/Runtime.xcconfig` before building for the simulator. Xcode rebuilds the library for flagged builds.
+For a physical iOS device on macOS, run `rustup target add aarch64-apple-ios` and
+`sh tool/build-runtime.sh ios` before the first build. Remove `ios/Flutter/Runtime.xcconfig`
+before building for the simulator, where these apps can't open.
 
 Run the native widget test on Linux with mock desktop calls.
 

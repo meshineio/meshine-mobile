@@ -106,7 +106,8 @@ void main() {
     expect(find.byType(legacy.Slider), findsNothing);
     enabled = true;
     expect(reconnects, 0);
-    await tester.tap(find.text('Control unavailable. Retry'));
+    expect(find.text('This app is unavailable.'), findsOneWidget);
+    await tester.tap(find.text('Retry'));
     expect(reconnects, 1);
     await tester.pumpAndSettle();
     expect(find.text('Allow once'), findsOneWidget);
