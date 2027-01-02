@@ -79,14 +79,11 @@ class _RuntimeAppState extends State<RuntimeApp> {
           child: const Text('Control unavailable. Retry'),
         ),
       ),
-      PropertyConsent(:final capability, :final allow, :final writable) => Padding(
+      PropertyConsent(:final permission, :final allow) => Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
           children: [
-            Text(
-              'Allow ${widget.appId} to ${writable ? 'read and change' : 'read'} $capability on ${widget.realm} '
-              'while this screen is open?',
-            ),
+            Text('Allow ${widget.appId} to $permission on ${widget.realm} while this screen is open?'),
             FilledButton(onPressed: allow, child: const Text('Allow once')),
           ],
         ),

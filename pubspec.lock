@@ -45,8 +45,8 @@ packages:
     dependency: "direct main"
     description:
       path: "renderers/flutter"
-      ref: e8fcc3bdb783a2e7653284f27cacb6d999d40f72
-      resolved-ref: e8fcc3bdb783a2e7653284f27cacb6d999d40f72
+      ref: e462534bb601edeafdac7836aaeb7a365319d995
+      resolved-ref: e462534bb601edeafdac7836aaeb7a365319d995
       url: "https://github.com/meshineio/meshine-app-runtime.git"
     source: git
     version: "0.1.0"
@@ -818,8 +818,8 @@ packages:
     dependency: "direct main"
     description:
       path: "bindings/dart"
-      ref: e8fcc3bdb783a2e7653284f27cacb6d999d40f72
-      resolved-ref: e8fcc3bdb783a2e7653284f27cacb6d999d40f72
+      ref: e462534bb601edeafdac7836aaeb7a365319d995
+      resolved-ref: e462534bb601edeafdac7836aaeb7a365319d995
       url: "https://github.com/meshineio/meshine-app-runtime.git"
     source: git
     version: "0.1.0"
